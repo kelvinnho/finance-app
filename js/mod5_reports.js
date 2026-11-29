@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 4 r2 (Mobile-First Segmented Reports + Custom Date Range)
+// mod5_reports.js · Stage 4 r3 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -30,6 +30,14 @@
     return toISO(d);
   }
 
+  function shiftYearISO(iso, deltaYears) {
+    const d = parseISO(iso);
+    const targetYear = d.getFullYear() + deltaYears;
+    const m = d.getMonth();
+    const maxDay = new Date(targetYear, m + 1, 0).getDate();
+    return toISO(new Date(targetYear, m, Math.min(d.getDate(), maxDay)));
+  }
+
   function formatDisplayDate(iso) {
     if (!iso) return '未設定';
     const p = String(iso).split('-');
@@ -56,6 +64,14 @@
     return `${Math.round(val)}`;
   }
 
+  function formatSavingsBadge(inc, net, rate) {
+    if (inc <= 0) return { text: net < 0 ? '無收入赤字' : '暫無收入', cls: 'bg-white/10 text-zinc-300 border border-white/10' };
+    if (rate < -99) return { text: '收不抵支', cls: 'bg-rose-500/20 text-rose-300 border border-rose-400/30' };
+    if (rate < 0) return { text: `結餘率 ${rate}%`, cls: 'bg-rose-500/20 text-rose-300 border border-rose-400/30' };
+    if (rate >= 30) return { text: `儲蓄率 ${rate}%`, cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' };
+    return { text: `儲蓄率 ${rate}%`, cls: 'bg-sky-500/20 text-sky-300 border border-sky-400/30' };
+  }
+
   function buildPresetRanges() {
     const now = new Date();
     const today = toISO(now);
@@ -77,7 +93,30 @@
     ];
   }
 
-  // ---- Pure SVG Interactive Dual-Bar Trend Chart ----
+  // ---- Auto-Sizing Non-Truncating Money Display (Guarantees Complete Numbers on 390px Mobile!) ----
+  function FullMoney({ amount, currency, showPlus = false, size = 'md', className = '' }) {
+    const Store = window.WealthStore;
+    const text = Store.formatMoney(amount, currency, { showPlus });
+    const len = text.length;
+
+    let sizeCls;
+    if (size === 'hero') {
+      sizeCls = len >= 18 ? 'text-[20px]' : len >= 15 ? 'text-[23px]' : 'text-[26px]';
+    } else if (size === 'sm') {
+      sizeCls = len >= 16 ? 'text-[11px]' : len >= 13 ? 'text-[12px]' : 'text-[13px]';
+    } else {
+      // 'md' for 2-col tiles
+      sizeCls = len >= 17 ? 'text-[11.5px]' : len >= 14 ? 'text-[13px]' : 'text-[14.5px]';
+    }
+
+    return (
+      <span className={`tabular-nums leading-tight whitespace-nowrap ${sizeCls} ${className}`}>
+        {text}
+      </span>
+    );
+  }
+
+  // ---- Pure SVG Interactive Dual-Bar Trend Chart (Expanded Height + Full Non-Truncated Selected Strip) ----
   function CashflowBarChart({ series, selectedKey, onSelect, baseCurrency, privacyMode }) {
     const Store = window.WealthStore;
     if (!series || series.length === 0) return null;
@@ -89,28 +128,44 @@
     const activeItem = series.find((s) => s.key === selectedKey) || series[series.length - 1];
     const isDense = series.length > 8;
     const vbW = 340;
-    const vbH = 148;
+    const vbH = 166;
     const padL = 8;
     const padR = 8;
-    const padT = 14;
+    const padT = 16;
     const padB = 26;
     const chartW = vbW - padL - padR;
     const chartH = vbH - padT - padB;
     const slotW = chartW / series.length;
-    const barW = isDense ? Math.max(4.5, slotW * 0.30) : Math.min(14, slotW * 0.28);
+    const barW = isDense ? Math.max(4.5, slotW * 0.30) : Math.min(15, slotW * 0.28);
     const gap = isDense ? 1.2 : 3;
 
     return (
-      <div className="space-y-2.5">
+      <div className="space-y-3">
+        {/* Clean Non-Truncated Selected Period Readout (Stacked 2-Col + Net Header) */}
         {activeItem && (
-          <div className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.07] flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
-            <span className="font-semibold text-white shrink-0">{activeItem.fullLabel}</span>
-            <div className="flex items-center gap-2.5 min-w-0 justify-end flex-wrap">
-              <span className="text-emerald-400">收 {Store.formatMoney(activeItem.inc, baseCurrency)}</span>
-              <span className="text-zinc-300">支 {Store.formatMoney(activeItem.exp, baseCurrency)}</span>
-              <span className={activeItem.net >= 0 ? 'text-sky-300 font-semibold' : 'text-rose-400 font-semibold'}>
-                淨 {Store.formatMoney(activeItem.net, baseCurrency, { showPlus: true })}
+          <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-bold text-white">{activeItem.fullLabel}</span>
+              <span className="text-[11px] text-zinc-400">
+                淨結餘{' '}
+                <FullMoney
+                  amount={activeItem.net}
+                  currency={baseCurrency}
+                  showPlus
+                  size="sm"
+                  className={activeItem.net >= 0 ? 'font-bold text-sky-300' : 'font-bold text-rose-400'}
+                />
               </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-white/[0.06]">
+              <div>
+                <div className="text-[10.5px] text-zinc-400">純收入</div>
+                <FullMoney amount={activeItem.inc} currency={baseCurrency} size="md" className="font-bold text-emerald-400 block mt-0.5" />
+              </div>
+              <div className="text-right">
+                <div className="text-[10.5px] text-zinc-400">純支出</div>
+                <FullMoney amount={activeItem.exp} currency={baseCurrency} size="md" className="font-bold text-white block mt-0.5" />
+              </div>
             </div>
           </div>
         )}
@@ -206,7 +261,7 @@
               <span className="w-2 h-2 rounded-sm bg-zinc-200" /> 純支出
             </span>
           </div>
-          <span>{privacyMode ? '隱私模式' : `最高 ${formatCompactBase(maxVal)}`}</span>
+          <span>{privacyMode ? '隱私模式' : `座標上限 ${formatCompactBase(maxVal)}`}</span>
         </div>
       </div>
     );
@@ -220,6 +275,7 @@
     const r = (size - stroke) / 2;
     const circ = 2 * Math.PI * r;
     const activeSlice = slices.find((s) => s.id === activeId) || null;
+    const centerText = activeSlice ? `${activeSlice.pct}%` : Store.formatMoney(total, baseCurrency);
 
     let accPct = 0;
     const segments = slices.map((s) => {
@@ -234,14 +290,7 @@
       <div className="flex items-center gap-3.5">
         <div className="relative w-[136px] h-[136px] shrink-0">
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-            <circle
-              cx={size / 2}
-              cy={size / 2}
-              r={r}
-              fill="none"
-              stroke="rgba(255,255,255,0.07)"
-              strokeWidth={stroke}
-            />
+            <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={stroke} />
             {segments.map(({ slice, len, offset }) => {
               const isAct = activeId === slice.id;
               const gapLen = slices.length > 1 ? 2.2 : 0;
@@ -264,24 +313,16 @@
               );
             })}
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2.5 pointer-events-none">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 pointer-events-none">
             <div className="text-[10px] text-zinc-400 truncate max-w-[88px]">
               {activeSlice ? activeSlice.name : centerTitle}
             </div>
-            <div className="text-[13.5px] font-bold text-white tabular-nums mt-0.5 leading-tight">
-              {activeSlice
-                ? `${activeSlice.pct}%`
-                : Store.formatMoney(total, baseCurrency)}
+            <div className={`font-bold text-white tabular-nums mt-0.5 leading-tight ${centerText.length > 12 ? 'text-[11px]' : 'text-[13px]'}`}>
+              {centerText}
             </div>
-            {activeSlice && (
-              <div className="text-[9.5px] text-zinc-300 tabular-nums mt-0.5 truncate max-w-[88px]">
-                {Store.formatMoney(activeSlice.amount, baseCurrency)}
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Right Top 4 Legend */}
         <div className="flex-1 min-w-0 space-y-1.5">
           {slices.slice(0, 4).map((s) => (
             <button
@@ -294,15 +335,11 @@
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: s.color }} />
                 <span className="text-[12px] text-zinc-200 truncate">{s.name}</span>
               </span>
-              <span className="text-[11.5px] font-semibold text-zinc-300 tabular-nums shrink-0">
-                {s.pct}%
-              </span>
+              <span className="text-[11.5px] font-semibold text-zinc-300 tabular-nums shrink-0">{s.pct}%</span>
             </button>
           ))}
           {slices.length > 4 && (
-            <div className="text-[10px] text-zinc-500 px-2">
-              另有 {slices.length - 4} 項（點分類看明細）
-            </div>
+            <div className="text-[10px] text-zinc-500 px-2">另有 {slices.length - 4} 項（點下方看明細）</div>
           )}
         </div>
       </div>
@@ -311,7 +348,6 @@
 
   // ---- Pure SVG Snapshot Trend Line Chart ----
   function SnapshotTrendChart({ snapshots, baseCurrency }) {
-    const Store = window.WealthStore;
     const chrono = useMemo(() => [...(snapshots || [])].reverse(), [snapshots]);
     const [activeIdx, setActiveIdx] = useState(chrono.length - 1);
 
@@ -348,11 +384,9 @@
     return (
       <div className="space-y-2">
         {activeSnap && (
-          <div className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.07] flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+          <div className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.07] flex items-center justify-between gap-2 text-[11.5px]">
             <span className="text-zinc-300 truncate">{activeSnap.label} ({activeSnap.date})</span>
-            <span className="text-emerald-300 font-bold shrink-0">
-              {Store.formatMoney(activeSnap.totalValueBase, baseCurrency)}
-            </span>
+            <FullMoney amount={activeSnap.totalValueBase} currency={baseCurrency} size="sm" className="text-emerald-300 font-bold shrink-0" />
           </div>
         )}
 
@@ -397,7 +431,7 @@
               key={o.value}
               type="button"
               onClick={() => onChange(o.value)}
-              className={`flex-1 py-2 px-2 rounded-xl text-[12px] font-semibold transition whitespace-nowrap border ${
+              className={`flex-1 py-2 px-1.5 rounded-xl text-[12px] font-semibold transition whitespace-nowrap border ${
                 active
                   ? 'bg-white text-black border-white shadow-sm'
                   : 'bg-[#141417] text-zinc-400 border-white/[0.08] active:bg-white/10'
@@ -411,7 +445,7 @@
     );
   }
 
-  // ---- Main Mobile-First Reports View (Module 5 · Stage 4 r2) ----
+  // ---- Main Mobile-First Reports View (Module 5 · Stage 4 r3) ----
   function ReportsView({ state }) {
     const { Icon, SegmentedControl, BottomSheet, useHorizontalSwipe } = window.WealthUI;
     const Store = window.WealthStore;
@@ -420,13 +454,13 @@
     const todayStr = Store.todayISO();
     const bodyScrollRef = useRef(null);
 
-    // Top 3 Main Tabs: CASHFLOW | NETWORTH | INVEST
-    const [reportTab, setReportTab] = useState('CASHFLOW');
+    // Top 3 Main Tabs
+    const [reportTab, setReportTab] = useState('CASHFLOW'); // CASHFLOW | NETWORTH | INVEST
 
-    // Dedicated Sub-View State for Each Main Tab (Eliminates Infinite Scrolling!)
-    const [cfSubView, setCfSubView] = useState('CATEGORY'); // CATEGORY | TREND | POOLS
+    // Dedicated Sub-Views (Swipeable!)
+    const [cfSubView, setCfSubView] = useState('CATEGORY'); // CATEGORY | TREND | COMPARE | POOLS
     const [nwSubView, setNwSubView] = useState('OVERVIEW'); // OVERVIEW | CURRENCY | POOLS
-    const [invSubView, setInvSubView] = useState('RANKING'); // RANKING | TREND | REALIZED
+    const [invSubView, setInvSubView] = useState('ALLOC'); // ALLOC | CONTRIB | REALIZED
 
     // Cashflow Period States (MONTH | YEAR | CUSTOM)
     const [cfGranularity, setCfGranularity] = useState('MONTH');
@@ -437,17 +471,20 @@
     const [cfTypeTab, setCfTypeTab] = useState('EXPENSE'); // EXPENSE | INCOME
     const [selectedBarKey, setSelectedBarKey] = useState(null);
 
-    // Investment Performance Scope States (ALL | THIS_YEAR | LAST_YEAR | CUSTOM)
+    // Compare Sub-View States (MoM 環比 vs YoY 同比)
+    const [compareMode, setCompareMode] = useState('MOM'); // MOM | YOY
+    const [compareSort, setCompareSort] = useState('AMOUNT'); // AMOUNT | DELTA
+
+    // Investment Scope States (ALL | THIS_YEAR | LAST_YEAR | CUSTOM)
     const [invScope, setInvScope] = useState('ALL');
     const [invCustomStart, setInvCustomStart] = useState(() => `${now.getFullYear()}-01-01`);
     const [invCustomEnd, setInvCustomEnd] = useState(todayStr);
 
-    // Custom Date Range Picker BottomSheet (Shared for Cashflow & Invest)
-    const [rangeSheetFor, setRangeSheetFor] = useState(null); // 'CASHFLOW' | 'INVEST' | null
+    // BottomSheets
+    const [rangeSheetFor, setRangeSheetFor] = useState(null);
     const [rangeDraft, setRangeDraft] = useState({ start: cfCustomStart, end: cfCustomEnd });
-
-    // Drill-Down BottomSheets (Zero vertical bloat on main screen!)
     const [detailCat, setDetailCat] = useState(null);
+    const [detailCompareCat, setDetailCompareCat] = useState(null);
     const [detailPool, setDetailPool] = useState(null);
 
     const presets = useMemo(() => buildPresetRanges(), []);
@@ -457,10 +494,9 @@
       if (bodyScrollRef.current) bodyScrollRef.current.scrollTop = 0;
     };
 
-    // Horizontal swipe inside the sub-view area cycles smoothly between sub-views
-    const CF_SUBS = ['CATEGORY', 'TREND', 'POOLS'];
+    const CF_SUBS = ['CATEGORY', 'TREND', 'COMPARE', 'POOLS'];
     const NW_SUBS = ['OVERVIEW', 'CURRENCY', 'POOLS'];
-    const INV_SUBS = ['RANKING', 'TREND', 'REALIZED'];
+    const INV_SUBS = ['ALLOC', 'CONTRIB', 'REALIZED'];
 
     const subSwipeHandlers = useHorizontalSwipe(
       useCallback(() => {
@@ -530,84 +566,147 @@
       }
     };
 
-    // Active & Previous Date Windows for Cashflow
+    // Active, MoM (環比), and YoY (同比) Windows for Cashflow
     const cfWindow = useMemo(() => {
       if (cfGranularity === 'YEAR') {
+        const s = `${cfYear}-01-01`;
+        const e = `${cfYear}-12-31`;
+        const ps = `${cfYear - 1}-01-01`;
+        const pe = `${cfYear - 1}-12-31`;
         return {
-          start: `${cfYear}-01-01`,
-          end: `${cfYear}-12-31`,
-          prevStart: `${cfYear - 1}-01-01`,
-          prevEnd: `${cfYear - 1}-12-31`,
+          start: s,
+          end: e,
           title: `${cfYear}年`,
-          days: daysInclusive(`${cfYear}-01-01`, `${cfYear}-12-31`)
+          days: daysInclusive(s, e),
+          momStart: ps,
+          momEnd: pe,
+          momTitle: `${cfYear - 1}年`,
+          yoyStart: ps,
+          yoyEnd: pe,
+          yoyTitle: `${cfYear - 1}年`
         };
       }
       if (cfGranularity === 'MONTH') {
         const startD = new Date(cfYear, cfMonth, 1);
         const endD = new Date(cfYear, cfMonth + 1, 0);
-        const pStartD = new Date(cfYear, cfMonth - 1, 1);
-        const pEndD = new Date(cfYear, cfMonth, 0);
+        const prevD = new Date(cfYear, cfMonth - 1, 1);
+        const prevEndD = new Date(cfYear, cfMonth, 0);
+        const yoyStartD = new Date(cfYear - 1, cfMonth, 1);
+        const yoyEndD = new Date(cfYear - 1, cfMonth + 1, 0);
         const s = toISO(startD);
         const e = toISO(endD);
         return {
           start: s,
           end: e,
-          prevStart: toISO(pStartD),
-          prevEnd: toISO(pEndD),
           title: `${cfYear}年${cfMonth + 1}月`,
-          days: daysInclusive(s, e)
+          days: daysInclusive(s, e),
+          momStart: toISO(prevD),
+          momEnd: toISO(prevEndD),
+          momTitle: `${prevD.getFullYear()}年${prevD.getMonth() + 1}月`,
+          yoyStart: toISO(yoyStartD),
+          yoyEnd: toISO(yoyEndD),
+          yoyTitle: `${cfYear - 1}年${cfMonth + 1}月`
         };
       }
       const s = cfCustomStart <= cfCustomEnd ? cfCustomStart : cfCustomEnd;
       const e = cfCustomStart <= cfCustomEnd ? cfCustomEnd : cfCustomStart;
       const span = daysInclusive(s, e);
+      const ms = shiftISO(s, -span);
+      const me = shiftISO(s, -1);
+      const ys = shiftYearISO(s, -1);
+      const ye = shiftYearISO(e, -1);
       return {
         start: s,
         end: e,
-        prevStart: shiftISO(s, -span),
-        prevEnd: shiftISO(s, -1),
         title: formatCompactRange(s, e),
-        days: span
+        days: span,
+        momStart: ms,
+        momEnd: me,
+        momTitle: formatCompactRange(ms, me),
+        yoyStart: ys,
+        yoyEnd: ye,
+        yoyTitle: formatCompactRange(ys, ye)
       };
     }, [cfGranularity, cfYear, cfMonth, cfCustomStart, cfCustomEnd]);
 
-    // ---- 1. Cashflow Data Computations (Supports Month / Year / Arbitrary Custom Date Range!) ----
+    // ---- 1. Cashflow + Category MoM/YoY Comparison Engine ----
     const cashflowData = useMemo(() => {
       let inc = 0;
       let exp = 0;
       let prevInc = 0;
       let prevExp = 0;
-      let expTxCount = 0;
-      let incTxCount = 0;
-      const dailyExpMap = {};
+      let maxSingleExp = null;
+
       const catMap = new Map();
       const poolMap = new Map();
 
+      // Comparison buckets (MoM or YoY)
+      const cmpStart = compareMode === 'YOY' ? cfWindow.yoyStart : cfWindow.momStart;
+      const cmpEnd = compareMode === 'YOY' ? cfWindow.yoyEnd : cfWindow.momEnd;
+      const cmpTitle = compareMode === 'YOY' ? cfWindow.yoyTitle : cfWindow.momTitle;
+      const cmpCatMap = new Map();
+      let cmpTypeTotal = 0;
+
       const catLookup = (id) => (state.categories || []).find((c) => c.id === id);
       const poolLookup = (id) => (state.pools || []).find((p) => p.id === id);
+
+      const ensureCat = (map, cid) => {
+        if (!map.has(cid)) {
+          const cObj = catLookup(cid) || { id: cid, name: '未分類', icon: 'tag', color: '#71717A' };
+          map.set(cid, {
+            id: cid,
+            name: cObj.name,
+            icon: cObj.icon || 'tag',
+            color: cObj.color || '#9CA3AF',
+            amount: 0,
+            count: 0,
+            subs: new Map(),
+            txs: []
+          });
+        }
+        return map.get(cid);
+      };
 
       (state.transactions || []).forEach((tx) => {
         if (!tx.date) return;
         if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') return;
         const amtBase = Store.convertToBase(tx.amount, tx.currency, state);
 
-        if (tx.date >= cfWindow.prevStart && tx.date <= cfWindow.prevEnd) {
+        // Previous period (MoM) for header delta
+        if (tx.date >= cfWindow.momStart && tx.date <= cfWindow.momEnd) {
           if (tx.type === 'INCOME') prevInc = Store.round2(prevInc + amtBase);
           else prevExp = Store.round2(prevExp + amtBase);
         }
 
+        // Comparison period (MoM or YoY) for Category Compare Tab
+        if (tx.date >= cmpStart && tx.date <= cmpEnd && tx.type === cfTypeTab) {
+          cmpTypeTotal = Store.round2(cmpTypeTotal + amtBase);
+          const cid = tx.categoryId || '__uncat__';
+          const cEntry = ensureCat(cmpCatMap, cid);
+          cEntry.amount = Store.round2(cEntry.amount + amtBase);
+          cEntry.count += 1;
+          const subName = tx.subCategoryName || tx.title || '一般項目';
+          cEntry.subs.set(subName, Store.round2((cEntry.subs.get(subName) || 0) + amtBase));
+        }
+
+        // Current period
         if (tx.date < cfWindow.start || tx.date > cfWindow.end) return;
 
         if (tx.type === 'INCOME') {
           inc = Store.round2(inc + amtBase);
-          incTxCount += 1;
         } else {
           exp = Store.round2(exp + amtBase);
-          expTxCount += 1;
-          dailyExpMap[tx.date] = Store.round2((dailyExpMap[tx.date] || 0) + amtBase);
-        }
+          if (!maxSingleExp || amtBase > maxSingleExp.amountBase) {
+            maxSingleExp = {
+              id: tx.id,
+              title: tx.title,
+              date: tx.date,
+              amount: tx.amount,
+              currency: tx.currency,
+              amountBase: amtBase
+            };
+          }
 
-        if (tx.type === 'EXPENSE') {
           const pid = tx.poolId || (state.pools[0] && state.pools[0].id) || 'pool_liquid';
           const pObj = poolLookup(pid) || { id: pid, name: '一般資金池', color: '#9CA3AF' };
           if (!poolMap.has(pid)) {
@@ -616,43 +715,15 @@
           const pe = poolMap.get(pid);
           pe.amount = Store.round2(pe.amount + amtBase);
           pe.count += 1;
-          pe.txs.push({
-            id: tx.id,
-            title: tx.title,
-            date: tx.date,
-            amount: tx.amount,
-            currency: tx.currency,
-            amountBase: amtBase
-          });
+          pe.txs.push({ id: tx.id, title: tx.title, date: tx.date, amount: tx.amount, currency: tx.currency, amountBase: amtBase });
         }
 
         if (tx.type === cfTypeTab) {
           const cid = tx.categoryId || '__uncat__';
-          const cObj = catLookup(cid) || { id: cid, name: '未分類', icon: 'tag', color: '#71717A' };
-          if (!catMap.has(cid)) {
-            catMap.set(cid, {
-              id: cid,
-              name: cObj.name,
-              icon: cObj.icon || 'tag',
-              color: cObj.color || '#9CA3AF',
-              amount: 0,
-              count: 0,
-              subs: new Map(),
-              txs: []
-            });
-          }
-          const entry = catMap.get(cid);
+          const entry = ensureCat(catMap, cid);
           entry.amount = Store.round2(entry.amount + amtBase);
           entry.count += 1;
-          entry.txs.push({
-            id: tx.id,
-            title: tx.title,
-            subCategoryName: tx.subCategoryName || '',
-            date: tx.date,
-            amount: tx.amount,
-            currency: tx.currency,
-            amountBase: amtBase
-          });
+          entry.txs.push({ id: tx.id, title: tx.title, subCategoryName: tx.subCategoryName || '', date: tx.date, amount: tx.amount, currency: tx.currency, amountBase: amtBase });
           const subName = tx.subCategoryName || tx.title || '一般項目';
           entry.subs.set(subName, Store.round2((entry.subs.get(subName) || 0) + amtBase));
         }
@@ -662,16 +733,6 @@
       const savingsRate = inc > 0 ? Math.round((net / inc) * 100) : 0;
       const expDeltaPct = prevExp > 0 ? Math.round(((exp - prevExp) / prevExp) * 100) : null;
       const incDeltaPct = prevInc > 0 ? Math.round(((inc - prevInc) / prevInc) * 100) : null;
-      const avgDailyExp = Store.round2(exp / Math.max(1, cfWindow.days));
-
-      let peakExpDay = null;
-      let peakExpVal = 0;
-      Object.keys(dailyExpMap).forEach((d) => {
-        if (dailyExpMap[d] > peakExpVal) {
-          peakExpVal = dailyExpMap[d];
-          peakExpDay = d;
-        }
-      });
 
       const targetTotal = cfTypeTab === 'EXPENSE' ? exp : inc;
       const categories = Array.from(catMap.values())
@@ -685,14 +746,73 @@
           count: c.count,
           pct: targetTotal > 0 ? Math.round((c.amount / targetTotal) * 100) : 0,
           subList: Array.from(c.subs.entries())
-            .map(([name, amount]) => ({
-              name,
-              amount,
-              pct: c.amount > 0 ? Math.round((amount / c.amount) * 100) : 0
-            }))
+            .map(([name, amount]) => ({ name, amount, pct: c.amount > 0 ? Math.round((amount / c.amount) * 100) : 0 }))
             .sort((a, b) => b.amount - a.amount),
           txs: c.txs.sort((a, b) => (a.date < b.date ? 1 : -1))
         }));
+
+      // Build unified Category MoM / YoY Comparison list
+      const allCmpCatIds = new Set([...catMap.keys(), ...cmpCatMap.keys()]);
+      const compareRows = [];
+      let cmpMaxVal = 1;
+      allCmpCatIds.forEach((cid) => {
+        const curC = catMap.get(cid);
+        const prevC = cmpCatMap.get(cid);
+        const curAmt = curC ? curC.amount : 0;
+        const prevAmt = prevC ? prevC.amount : 0;
+        const delta = Store.round2(curAmt - prevAmt);
+        const pct = prevAmt > 0 ? Math.round((delta / prevAmt) * 100) : null;
+        cmpMaxVal = Math.max(cmpMaxVal, curAmt, prevAmt);
+
+        const allSubNames = new Set([
+          ...(curC ? curC.subs.keys() : []),
+          ...(prevC ? prevC.subs.keys() : [])
+        ]);
+        const subDiffs = Array.from(allSubNames).map((sn) => {
+          const sCur = curC ? (curC.subs.get(sn) || 0) : 0;
+          const sPrev = prevC ? (prevC.subs.get(sn) || 0) : 0;
+          const sDelta = Store.round2(sCur - sPrev);
+          const sPct = sPrev > 0 ? Math.round((sDelta / sPrev) * 100) : null;
+          return { name: sn, curAmt: sCur, prevAmt: sPrev, delta: sDelta, pct: sPct };
+        }).sort((a, b) => Math.max(b.curAmt, b.prevAmt) - Math.max(a.curAmt, a.prevAmt));
+
+        const meta = curC || prevC;
+        compareRows.push({
+          id: cid,
+          name: meta.name,
+          icon: meta.icon,
+          color: meta.color,
+          curAmt,
+          prevAmt,
+          curCount: curC ? curC.count : 0,
+          prevCount: prevC ? prevC.count : 0,
+          delta,
+          pct,
+          subDiffs
+        });
+      });
+
+      compareRows.sort((a, b) => (
+        compareSort === 'DELTA'
+          ? Math.abs(b.delta) - Math.abs(a.delta)
+          : b.curAmt - a.curAmt || b.prevAmt - a.prevAmt
+      ));
+
+      const cmpDeltaTotal = Store.round2(targetTotal - cmpTypeTotal);
+      const cmpDeltaPct = cmpTypeTotal > 0 ? Math.round((cmpDeltaTotal / cmpTypeTotal) * 100) : null;
+
+      // Top expense category (always computed from EXPENSE for Trend insight card)
+      const expCatTotals = new Map();
+      (state.transactions || []).forEach((tx) => {
+        if (tx.type !== 'EXPENSE' || !tx.date || tx.date < cfWindow.start || tx.date > cfWindow.end) return;
+        const cid = tx.categoryId || '__uncat__';
+        const cObj = catLookup(cid) || { name: '未分類', color: '#9CA3AF' };
+        const amtBase = Store.convertToBase(tx.amount, tx.currency, state);
+        if (!expCatTotals.has(cid)) expCatTotals.set(cid, { name: cObj.name, color: cObj.color, amount: 0 });
+        expCatTotals.get(cid).amount = Store.round2(expCatTotals.get(cid).amount + amtBase);
+      });
+      const topExpCat = Array.from(expCatTotals.values()).sort((a, b) => b.amount - a.amount)[0] || null;
+      if (topExpCat) topExpCat.pct = exp > 0 ? Math.round((topExpCat.amount / exp) * 100) : 0;
 
       const poolSpending = Array.from(poolMap.values())
         .sort((a, b) => b.amount - a.amount)
@@ -708,24 +828,32 @@
         savingsRate,
         expDeltaPct,
         incDeltaPct,
-        expTxCount,
-        incTxCount,
-        avgDailyExp,
-        peakExpDay,
-        peakExpVal,
+        maxSingleExp,
+        topExpCat,
         targetTotal,
         categories,
-        poolSpending
+        poolSpending,
+        compare: {
+          title: cmpTitle,
+          curTotal: targetTotal,
+          prevTotal: cmpTypeTotal,
+          deltaTotal: cmpDeltaTotal,
+          deltaPct: cmpDeltaPct,
+          maxVal: cmpMaxVal,
+          rows: compareRows
+        }
       };
-    }, [state, cfWindow, cfTypeTab]);
+    }, [state, cfWindow, cfTypeTab, compareMode, compareSort]);
 
-    // Adaptive Trend Series (6-Month / 12-Month / Smart Daily-Weekly-Monthly for Custom Range!)
+    // Adaptive Trend Series + Meaningful Multi-Period Insights (Replaces useless green-circled tiles!)
     const trendData = useMemo(() => {
       const slots = [];
       let chartTitle = '近 6 個月收支趨勢';
+      let avgUnit = '月均';
 
       if (cfGranularity === 'YEAR') {
         chartTitle = `${cfYear}年 逐月收支趨勢`;
+        avgUnit = '月均';
         for (let m = 0; m < 12; m++) {
           const s = toISO(new Date(cfYear, m, 1));
           const e = toISO(new Date(cfYear, m + 1, 0));
@@ -733,6 +861,7 @@
         }
       } else if (cfGranularity === 'MONTH') {
         chartTitle = '近 6 個月收支趨勢';
+        avgUnit = '月均';
         for (let i = 5; i >= 0; i--) {
           const d = new Date(cfYear, cfMonth - i, 1);
           const s = toISO(d);
@@ -743,6 +872,7 @@
         const span = cfWindow.days;
         if (span <= 14) {
           chartTitle = `逐日收支趨勢（${span} 天）`;
+          avgUnit = '日均';
           for (let i = 0; i < span; i++) {
             const iso = shiftISO(cfWindow.start, i);
             const parts = iso.split('-');
@@ -752,6 +882,7 @@
           const bucketCount = Math.min(10, Math.max(4, Math.ceil(span / 7)));
           const step = Math.ceil(span / bucketCount);
           chartTitle = `分段收支趨勢（${span} 天）`;
+          avgUnit = '段均';
           let cur = cfWindow.start;
           let idx = 0;
           while (cur <= cfWindow.end && idx < 12) {
@@ -773,6 +904,7 @@
           }
         } else {
           chartTitle = `區間逐月趨勢（${span} 天）`;
+          avgUnit = '月均';
           const sD = parseISO(cfWindow.start);
           const eD = parseISO(cfWindow.end);
           let y = sD.getFullYear();
@@ -815,7 +947,27 @@
         slots.forEach((s) => { s.net = Store.round2(s.inc - s.exp); });
       }
 
-      return { chartTitle, series: slots };
+      const activeSlots = slots.filter((s) => s.inc > 0 || s.exp > 0);
+      const denom = Math.max(1, activeSlots.length);
+      const sumInc = Store.round2(slots.reduce((a, s) => a + s.inc, 0));
+      const sumExp = Store.round2(slots.reduce((a, s) => a + s.exp, 0));
+      const sumNet = Store.round2(sumInc - sumExp);
+      const avgInc = Store.round2(sumInc / denom);
+      const avgExp = Store.round2(sumExp / denom);
+      const overallSavingsRate = sumInc > 0 ? Math.round((sumNet / sumInc) * 100) : 0;
+
+      return {
+        chartTitle,
+        avgUnit,
+        activeCount: activeSlots.length,
+        series: slots,
+        sumInc,
+        sumExp,
+        sumNet,
+        avgInc,
+        avgExp,
+        overallSavingsRate
+      };
     }, [state, cfGranularity, cfYear, cfMonth, cfWindow]);
 
     // ---- 2. Net Worth & Balance Sheet Data ----
@@ -909,7 +1061,7 @@
       };
     }, [state, metrics, baseCur]);
 
-    // ---- 3. Investment Performance Analytics (Supports ALL / THIS_YEAR / LAST_YEAR / CUSTOM!) ----
+    // ---- 3. Statistical Investment Analytics (Distinct from 資產 ➔ 定存投資!) ----
     const curYearStr = String(now.getFullYear());
     const lastYearStr = String(now.getFullYear() - 1);
 
@@ -933,6 +1085,14 @@
 
       let activeCostBase = 0;
       let activeValBase = 0;
+      let lowRiskCostBase = 0;
+      let lowRiskValBase = 0;
+      let equityCostBase = 0;
+      let equityValBase = 0;
+      let weightedAprNumerator = 0;
+      let weightedAprDenom = 0;
+      let estAnnualInterestBase = 0;
+
       let unrealizedBase = 0;
       let expectedTermIntBase = 0;
       let realizedCapBase = 0;
@@ -940,7 +1100,9 @@
       let totalFeesBase = 0;
       let hiddenCounted = 0;
 
-      const activeRanking = [];
+      const invCurMap = new Map();
+      const concentrationList = [];
+      const contribList = [];
       const realizedItems = [];
 
       (state.investments || []).forEach((inv) => {
@@ -955,27 +1117,36 @@
           activeCostBase = Store.round2(activeCostBase + priB);
           activeValBase = Store.round2(activeValBase + valB);
 
-          if (inv.type === 'FIXED_DEPOSIT') {
+          invCurMap.set(cur, Store.round2((invCurMap.get(cur) || 0) + valB));
+
+          concentrationList.push({
+            id: inv.id,
+            label: inv.ticker || inv.name,
+            fullName: inv.name,
+            type: inv.type,
+            valBase: valB
+          });
+
+          if (inv.type === 'FIXED_DEPOSIT' || inv.type === 'TBILL') {
+            lowRiskCostBase = Store.round2(lowRiskCostBase + priB);
+            lowRiskValBase = Store.round2(lowRiskValBase + valB);
             expectedTermIntBase = Store.round2(expectedTermIntBase + Store.convertToBase(m.expectedInterest, cur, state));
+            if (m.impliedApr > 0 && priB > 0) {
+              weightedAprNumerator += priB * m.impliedApr;
+              weightedAprDenom += priB;
+              estAnnualInterestBase = Store.round2(estAnnualInterestBase + priB * (m.impliedApr / 100));
+            }
+            if (inv.type === 'TBILL') {
+              const pnlB = Store.convertToBase(m.pnl, cur, state);
+              unrealizedBase = Store.round2(unrealizedBase + pnlB);
+              contribList.push({ id: inv.id, label: inv.ticker || inv.name, name: inv.name, pnlBase: pnlB, pnlPct: m.pnlPct });
+            }
           } else {
+            equityCostBase = Store.round2(equityCostBase + priB);
+            equityValBase = Store.round2(equityValBase + valB);
             const pnlB = Store.convertToBase(m.pnl, cur, state);
             unrealizedBase = Store.round2(unrealizedBase + pnlB);
-            if (inv.type === 'TBILL') {
-              expectedTermIntBase = Store.round2(expectedTermIntBase + Store.convertToBase(m.expectedInterest, cur, state));
-            }
-            activeRanking.push({
-              id: inv.id,
-              name: inv.name,
-              ticker: inv.ticker,
-              type: inv.type,
-              currency: cur,
-              principal: m.principal,
-              marketValue: m.marketValue,
-              pnl: m.pnl,
-              pnlPct: m.pnlPct,
-              pnlBase: pnlB,
-              valBase: valB
-            });
+            contribList.push({ id: inv.id, label: inv.ticker || inv.name, name: inv.name, pnlBase: pnlB, pnlPct: m.pnlPct });
           }
         }
 
@@ -1058,15 +1229,58 @@
       const grandReturnBase = invWindow.bounded
         ? realizedTotalBase
         : Store.round2(unrealizedBase + realizedTotalBase);
+      const totalRoiPct = activeCostBase > 0 ? Store.round2((grandReturnBase / activeCostBase) * 100) : 0;
+      const equityRoiPct = equityCostBase > 0 ? Store.round2(((equityValBase - equityCostBase) / equityCostBase) * 100) : 0;
+      const weightedApr = weightedAprDenom > 0 ? Store.round2(weightedAprNumerator / weightedAprDenom) : 0;
+      const estMonthlyInterestBase = Store.round2(estAnnualInterestBase / 12);
+      const feeDragPct = activeCostBase > 0 ? Store.round2((totalFeesBase / activeCostBase) * 100) : 0;
 
-      activeRanking.sort((a, b) => b.pnlBase - a.pnlBase);
+      const lowRiskPct = activeValBase > 0 ? Math.round((lowRiskValBase / activeValBase) * 100) : 0;
+      const equityPct = activeValBase > 0 ? Math.max(0, 100 - lowRiskPct) : 0;
+
+      concentrationList.sort((a, b) => b.valBase - a.valBase);
+      const topHoldings = concentrationList.slice(0, 4).map((h) => Object.assign({}, h, {
+        weightPct: activeValBase > 0 ? Math.round((h.valBase / activeValBase) * 100) : 0
+      }));
+      const top1Weight = topHoldings[0] ? topHoldings[0].weightPct : 0;
+      const top3Weight = topHoldings.slice(0, 3).reduce((s, h) => s + h.weightPct, 0);
+      const concentrationStatus = top1Weight >= 50
+        ? { label: '單一高度集中', cls: 'bg-amber-500/20 text-amber-300' }
+        : top1Weight >= 30
+        ? { label: '適度集中', cls: 'bg-sky-500/20 text-sky-300' }
+        : { label: '配置分散均衡', cls: 'bg-emerald-500/20 text-emerald-300' };
+
+      const invCurrencies = Array.from(invCurMap.entries())
+        .map(([code, valBase]) => ({
+          code,
+          valBase,
+          pct: activeValBase > 0 ? Math.round((valBase / activeValBase) * 100) : 0
+        }))
+        .sort((a, b) => b.valBase - a.valBase);
+
+      contribList.sort((a, b) => b.pnlBase - a.pnlBase);
+      const maxAbsContrib = Math.max(1, ...contribList.map((c) => Math.abs(c.pnlBase)));
+
       realizedItems.sort((a, b) => (a.date < b.date ? 1 : -1));
-      const maxAbsPnl = Math.max(1, ...activeRanking.map((r) => Math.abs(r.pnlBase)));
+      const winCount = realizedItems.filter((x) => x.amountBase > 0).length;
+      const winRate = realizedItems.length > 0 ? Math.round((winCount / realizedItems.length) * 100) : null;
 
       return {
         isBounded: invWindow.bounded,
         activeCostBase,
         activeValBase,
+        lowRiskCostBase,
+        lowRiskValBase,
+        lowRiskPct,
+        equityCostBase,
+        equityValBase,
+        equityPct,
+        weightedApr,
+        estAnnualInterestBase,
+        estMonthlyInterestBase,
+        totalRoiPct,
+        equityRoiPct,
+        feeDragPct,
         unrealizedBase,
         expectedTermIntBase,
         realizedCapBase,
@@ -1075,19 +1289,26 @@
         grandReturnBase,
         totalFeesBase,
         hiddenCounted,
-        activeRanking,
-        maxAbsPnl,
-        realizedItems
+        topHoldings,
+        top3Weight,
+        concentrationStatus,
+        invCurrencies,
+        contribList,
+        maxAbsContrib,
+        realizedItems,
+        winCount,
+        winRate
       };
     }, [state, invWindow, baseCur]);
 
     const latestSnap = (state.wealthSnapshots || [])[0] || null;
+    const cfSavingsBadge = formatSavingsBadge(cashflowData.inc, cashflowData.net, cashflowData.savingsRate);
 
     return (
       <div className="flex-1 min-h-0 flex flex-col">
         {/* ================= FROZEN TOP HEADER & CONTEXT CONTROLS ================= */}
-        <div className="shrink-0 space-y-2.5 pb-2.5 border-b border-white/[0.06] bg-black z-10">
-          {/* Row 1: Unified 3-Tab Switcher + Privacy Eye (Saves Full Header Row on Mobile!) */}
+        <div className="shrink-0 space-y-2 pb-2.5 border-b border-white/[0.06] bg-black z-10">
+          {/* Row 1: Unified 3-Tab Switcher + Privacy Eye */}
           <div className="flex items-center gap-2">
             <div className="flex-1 min-w-0">
               <SegmentedControl
@@ -1110,75 +1331,80 @@
             </button>
           </div>
 
-          {/* Row 2A: Cashflow Period Controls (Month / Year / Custom Range) */}
+          {/* Row 2A: Cashflow Period Controls + Sub-View Pills (Frozen!) */}
           {reportTab === 'CASHFLOW' && (
-            <div className="flex items-center justify-between gap-2">
-              <div className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
-                {[
-                  { v: 'MONTH', l: '月' },
-                  { v: 'YEAR', l: '年' },
-                  { v: 'CUSTOM', l: '自訂' }
-                ].map((opt) => (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <div className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
+                  {[
+                    { v: 'MONTH', l: '月' },
+                    { v: 'YEAR', l: '年' },
+                    { v: 'CUSTOM', l: '自訂' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => {
+                        if (opt.v === 'CUSTOM') {
+                          openRangeSheet('CASHFLOW');
+                        } else {
+                          setCfGranularity(opt.v);
+                          setSelectedBarKey(null);
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[12px] font-semibold transition ${
+                        cfGranularity === opt.v ? 'bg-white text-black' : 'text-zinc-400'
+                      }`}
+                    >
+                      {opt.l}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 min-w-0">
                   <button
-                    key={opt.v}
                     type="button"
-                    onClick={() => {
-                      if (opt.v === 'CUSTOM') {
-                        openRangeSheet('CASHFLOW');
-                      } else {
-                        setCfGranularity(opt.v);
-                        setSelectedBarKey(null);
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[12px] font-semibold transition ${
-                      cfGranularity === opt.v ? 'bg-white text-black' : 'text-zinc-400'
+                    onClick={() => shiftPeriod(-1)}
+                    className="w-7 h-7 rounded-full bg-[#141417] border border-white/[0.08] flex items-center justify-center text-zinc-300 active:bg-white/15 shrink-0"
+                  >
+                    <Icon name="chevronLeft" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openRangeSheet('CASHFLOW')}
+                    className={`px-2.5 h-7 rounded-full text-[12.5px] font-semibold tabular-nums whitespace-nowrap flex items-center gap-1 truncate ${
+                      cfGranularity === 'CUSTOM'
+                        ? 'bg-sky-500/15 border border-sky-400/35 text-sky-200'
+                        : 'text-white active:opacity-75'
                     }`}
                   >
-                    {opt.l}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => shiftPeriod(-1)}
-                  className="w-7 h-7 rounded-full bg-[#141417] border border-white/[0.08] flex items-center justify-center text-zinc-300 active:bg-white/15 shrink-0"
-                >
-                  <Icon name="chevronLeft" size={14} />
-                </button>
-
-                {cfGranularity === 'CUSTOM' ? (
-                  <button
-                    type="button"
-                    onClick={() => openRangeSheet('CASHFLOW')}
-                    className="px-2.5 h-7 rounded-full bg-sky-500/15 border border-sky-400/35 text-[12px] font-semibold text-sky-200 tabular-nums whitespace-nowrap flex items-center gap-1 active:bg-sky-500/25 truncate"
-                  >
                     <span>{cfWindow.title}</span>
-                    <span className="text-[10px] opacity-80">▾</span>
+                    {cfGranularity === 'CUSTOM' && <span className="text-[10px] opacity-80">▾</span>}
                   </button>
-                ) : (
                   <button
                     type="button"
-                    onClick={() => openRangeSheet('CASHFLOW')}
-                    className="px-2 h-7 text-[13px] font-semibold text-white tabular-nums whitespace-nowrap active:opacity-75"
+                    onClick={() => shiftPeriod(1)}
+                    className="w-7 h-7 rounded-full bg-[#141417] border border-white/[0.08] flex items-center justify-center text-zinc-300 active:bg-white/15 shrink-0"
                   >
-                    {cfWindow.title}
+                    <Icon name="chevronRight" size={14} />
                   </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => shiftPeriod(1)}
-                  className="w-7 h-7 rounded-full bg-[#141417] border border-white/[0.08] flex items-center justify-center text-zinc-300 active:bg-white/15 shrink-0"
-                >
-                  <Icon name="chevronRight" size={14} />
-                </button>
+                </div>
               </div>
-            </div>
+
+              <SubViewPills
+                value={cfSubView}
+                onChange={(v) => { setCfSubView(v); scrollBodyTop(); }}
+                options={[
+                  { value: 'CATEGORY', label: '分類' },
+                  { value: 'TREND', label: '趨勢' },
+                  { value: 'COMPARE', label: '環比/同比' },
+                  { value: 'POOLS', label: '資金池' }
+                ]}
+              />
+            </>
           )}
 
-          {/* Row 2B: Investment Scope Controls (All / This Year / Last Year / Custom Range) */}
+          {/* Row 2B: Investment Scope Controls */}
           {reportTab === 'INVEST' && (
             <div className="flex items-center justify-between gap-2">
               <div className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
@@ -1192,11 +1418,8 @@
                     key={opt.v}
                     type="button"
                     onClick={() => {
-                      if (opt.v === 'CUSTOM') {
-                        openRangeSheet('INVEST');
-                      } else {
-                        setInvScope(opt.v);
-                      }
+                      if (opt.v === 'CUSTOM') openRangeSheet('INVEST');
+                      else setInvScope(opt.v);
                     }}
                     className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition tabular-nums ${
                       invScope === opt.v ? 'bg-white text-black' : 'text-zinc-400'
@@ -1206,7 +1429,6 @@
                   </button>
                 ))}
               </div>
-
               {invScope === 'CUSTOM' && (
                 <button
                   type="button"
@@ -1228,165 +1450,149 @@
           className="flex-1 min-h-0 overflow-y-auto app-scroll-main pt-3 pb-6 space-y-3"
         >
           {/* ========================================================== */}
-          {/* TAB 1: CASHFLOW (Compact Hero + 3 Single-Screen Sub-Views) */}
+          {/* TAB 1: CASHFLOW (NO Redundant Hero on Trend/Compare!)      */}
           {/* ========================================================== */}
           {reportTab === 'CASHFLOW' && (
             <>
-              {/* Compact Hero KPI Card */}
-              <div className="relative rounded-[20px] bg-[#13141A] border border-white/[0.11] p-3.5 space-y-2.5 overflow-hidden shadow-md">
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{ background: 'radial-gradient(circle at 88% 10%, rgba(52,211,153,0.16) 0%, rgba(56,189,248,0.06) 48%, transparent 72%)' }}
-                />
-                <div className="relative flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[11px] text-zinc-400">
-                      {cfWindow.title} 淨結餘{cfGranularity === 'CUSTOM' ? ` (${cfWindow.days}天)` : ''}
-                    </div>
-                    <div className={`text-[24px] font-bold tabular-nums tracking-tight leading-tight break-all mt-0.5 ${
-                      cashflowData.net >= 0 ? 'text-white' : 'text-rose-400'
-                    }`}>
-                      {Store.formatMoney(cashflowData.net, baseCur, { showPlus: true })}
-                    </div>
-                  </div>
-                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums shrink-0 ${
-                    cashflowData.savingsRate >= 30
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                      : cashflowData.savingsRate >= 0
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-                      : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
-                  }`}>
-                    儲蓄率 {cashflowData.savingsRate}%
-                  </span>
-                </div>
-
-                <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06] text-[12px]">
-                  <div className="flex items-baseline justify-between gap-1.5 bg-black/35 rounded-xl px-2.5 py-2 border border-white/[0.06]">
-                    <span className="text-[11px] text-zinc-400 shrink-0">純收入</span>
-                    <div className="text-right min-w-0">
-                      <div className="text-[14px] font-bold text-emerald-400 tabular-nums truncate">
-                        {Store.formatMoney(cashflowData.inc, baseCur)}
-                      </div>
-                      {cashflowData.incDeltaPct != null && (
-                        <div className={`text-[9.5px] tabular-nums ${cashflowData.incDeltaPct >= 0 ? 'text-emerald-400/80' : 'text-rose-400/80'}`}>
-                          較上期 {cashflowData.incDeltaPct >= 0 ? '+' : ''}{cashflowData.incDeltaPct}%
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-1.5 bg-black/35 rounded-xl px-2.5 py-2 border border-white/[0.06]">
-                    <span className="text-[11px] text-zinc-400 shrink-0">純支出</span>
-                    <div className="text-right min-w-0">
-                      <div className="text-[14px] font-bold text-white tabular-nums truncate">
-                        {Store.formatMoney(cashflowData.exp, baseCur)}
-                      </div>
-                      {cashflowData.expDeltaPct != null && (
-                        <div className={`text-[9.5px] tabular-nums ${cashflowData.expDeltaPct <= 0 ? 'text-emerald-400/80' : 'text-amber-300/90'}`}>
-                          較上期 {cashflowData.expDeltaPct >= 0 ? '+' : ''}{cashflowData.expDeltaPct}%
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Sub-View Pill Switcher */}
-              <SubViewPills
-                value={cfSubView}
-                onChange={setCfSubView}
-                options={[
-                  { value: 'CATEGORY', label: '分類佔比' },
-                  { value: 'TREND', label: '收支趨勢' },
-                  { value: 'POOLS', label: '資金池歸屬' }
-                ]}
-              />
-
-              {/* SUB-VIEW 1.1: Category Donut + Compact List (Tap -> Drill-Down Sheet) */}
+              {/* SUB-VIEW 1.1: CATEGORY */}
               {cfSubView === 'CATEGORY' && (
-                <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13.5px] font-semibold text-white">分類結構（點選看明細）</span>
-                    <div className="p-0.5 rounded-xl bg-black/60 border border-white/[0.08] flex gap-0.5">
-                      {[
-                        { v: 'EXPENSE', l: '支出' },
-                        { v: 'INCOME', l: '收入' }
-                      ].map((t) => (
-                        <button
-                          key={t.v}
-                          type="button"
-                          onClick={() => setCfTypeTab(t.v)}
-                          className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition ${
-                            cfTypeTab === t.v ? 'bg-white text-black' : 'text-zinc-400'
-                          }`}
-                        >
-                          {t.l}
-                        </button>
-                      ))}
+                <>
+                  {/* Compact Vertical-Stacked Summary Card (ZERO Truncation!) */}
+                  <div className="relative rounded-[20px] bg-[#13141A] border border-white/[0.11] p-3.5 space-y-2.5 overflow-hidden shadow-md">
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{ background: 'radial-gradient(circle at 88% 10%, rgba(52,211,153,0.16) 0%, rgba(56,189,248,0.06) 48%, transparent 72%)' }}
+                    />
+                    <div className="relative flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-zinc-400">
+                          {cfWindow.title} 淨結餘{cfGranularity === 'CUSTOM' ? ` (${cfWindow.days}天)` : ''}
+                        </div>
+                        <FullMoney
+                          amount={cashflowData.net}
+                          currency={baseCur}
+                          showPlus
+                          size="hero"
+                          className={`font-bold tracking-tight block mt-0.5 ${cashflowData.net >= 0 ? 'text-white' : 'text-rose-400'}`}
+                        />
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums shrink-0 whitespace-nowrap ${cfSavingsBadge.cls}`}>
+                        {cfSavingsBadge.text}
+                      </span>
+                    </div>
+
+                    <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
+                      <div className="bg-black/35 rounded-xl px-3 py-2 border border-white/[0.06]">
+                        <div className="flex items-center justify-between gap-1 text-[10.5px] text-zinc-400">
+                          <span>純收入</span>
+                          {cashflowData.incDeltaPct != null && (
+                            <span className={`tabular-nums ${cashflowData.incDeltaPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {cashflowData.incDeltaPct >= 0 ? '+' : ''}{cashflowData.incDeltaPct}%
+                            </span>
+                          )}
+                        </div>
+                        <FullMoney amount={cashflowData.inc} currency={baseCur} size="md" className="font-bold text-emerald-400 block mt-1" />
+                      </div>
+                      <div className="bg-black/35 rounded-xl px-3 py-2 border border-white/[0.06]">
+                        <div className="flex items-center justify-between gap-1 text-[10.5px] text-zinc-400">
+                          <span>純支出</span>
+                          {cashflowData.expDeltaPct != null && (
+                            <span className={`tabular-nums ${cashflowData.expDeltaPct <= 0 ? 'text-emerald-400' : 'text-amber-300'}`}>
+                              {cashflowData.expDeltaPct >= 0 ? '+' : ''}{cashflowData.expDeltaPct}%
+                            </span>
+                          )}
+                        </div>
+                        <FullMoney amount={cashflowData.exp} currency={baseCur} size="md" className="font-bold text-white block mt-1" />
+                      </div>
                     </div>
                   </div>
 
-                  {cashflowData.categories.length === 0 ? (
-                    <div className="py-8 text-center text-[12.5px] text-zinc-500">
-                      此區間尚無{cfTypeTab === 'EXPENSE' ? '純支出' : '純收入'}紀錄
-                    </div>
-                  ) : (
-                    <>
-                      <CategoryDonut
-                        slices={cashflowData.categories}
-                        total={cashflowData.targetTotal}
-                        activeId={detailCat ? detailCat.id : null}
-                        onSelect={(cat) => setDetailCat(cat)}
-                        baseCurrency={baseCur}
-                        centerTitle={cfTypeTab === 'EXPENSE' ? '總支出' : '總收入'}
-                      />
-
-                      <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-                        {cashflowData.categories.map((cat) => (
+                  {/* Donut + Category List */}
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13.5px] font-semibold text-white">分類佔比（點選看明細）</span>
+                      <div className="p-0.5 rounded-xl bg-black/60 border border-white/[0.08] flex gap-0.5">
+                        {[
+                          { v: 'EXPENSE', l: '支出' },
+                          { v: 'INCOME', l: '收入' }
+                        ].map((t) => (
                           <button
-                            key={cat.id}
+                            key={t.v}
                             type="button"
-                            onClick={() => setDetailCat(cat)}
-                            className="w-full py-2.5 flex items-center justify-between gap-2.5 text-left active:bg-white/[0.04] transition"
+                            onClick={() => setCfTypeTab(t.v)}
+                            className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition ${
+                              cfTypeTab === t.v ? 'bg-white text-black' : 'text-zinc-400'
+                            }`}
                           >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <span
-                                className="w-7 h-7 rounded-xl bg-white/[0.06] flex items-center justify-center shrink-0"
-                                style={{ color: cat.color }}
-                              >
-                                <Icon name={cat.icon} size={14} />
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[13px] font-semibold text-white truncate">{cat.name}</span>
-                                  <span className="text-[10.5px] text-zinc-500 tabular-nums shrink-0">{cat.count}筆</span>
-                                </div>
-                                <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden mt-1.5">
-                                  <div className="h-full rounded-full" style={{ width: `${Math.max(2, cat.pct)}%`, background: cat.color }} />
-                                </div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                              <div className="text-right">
-                                <div className="text-[13px] font-bold text-white">{Store.formatMoney(cat.amount, baseCur)}</div>
-                                <div className="text-[10px] text-zinc-400">{cat.pct}%</div>
-                              </div>
-                              <Icon name="chevronRight" size={14} className="text-zinc-600" />
-                            </div>
+                            {t.l}
                           </button>
                         ))}
                       </div>
-                    </>
-                  )}
-                </div>
+                    </div>
+
+                    {cashflowData.categories.length === 0 ? (
+                      <div className="py-8 text-center text-[12.5px] text-zinc-500">
+                        此區間尚無{cfTypeTab === 'EXPENSE' ? '純支出' : '純收入'}紀錄
+                      </div>
+                    ) : (
+                      <>
+                        <CategoryDonut
+                          slices={cashflowData.categories}
+                          total={cashflowData.targetTotal}
+                          activeId={detailCat ? detailCat.id : null}
+                          onSelect={(cat) => setDetailCat(cat)}
+                          baseCurrency={baseCur}
+                          centerTitle={cfTypeTab === 'EXPENSE' ? '總支出' : '總收入'}
+                        />
+
+                        <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                          {cashflowData.categories.map((cat) => (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setDetailCat(cat)}
+                              className="w-full py-2.5 flex items-center justify-between gap-2.5 text-left active:bg-white/[0.04] transition"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <span
+                                  className="w-7 h-7 rounded-xl bg-white/[0.06] flex items-center justify-center shrink-0"
+                                  style={{ color: cat.color }}
+                                >
+                                  <Icon name={cat.icon} size={14} />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[13px] font-semibold text-white truncate">{cat.name}</span>
+                                    <span className="text-[10.5px] text-zinc-500 tabular-nums shrink-0">{cat.count}筆</span>
+                                  </div>
+                                  <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden mt-1.5">
+                                    <div className="h-full rounded-full" style={{ width: `${Math.max(2, cat.pct)}%`, background: cat.color }} />
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <div className="text-right">
+                                  <FullMoney amount={cat.amount} currency={baseCur} size="sm" className="font-bold text-white block" />
+                                  <div className="text-[10px] text-zinc-400 tabular-nums">{cat.pct}%</div>
+                                </div>
+                                <Icon name="chevronRight" size={14} className="text-zinc-600" />
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </>
               )}
 
-              {/* SUB-VIEW 1.2: Adaptive Dual-Bar Trend + Period Pulse Tiles */}
+              {/* SUB-VIEW 1.2: TREND (Maximized Chart Space + Actionable Multi-Period Stats, NO Duplicate Hero!) */}
               {cfSubView === 'TREND' && (
                 <div className="space-y-3">
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[13.5px] font-semibold text-white">{trendData.chartTitle}</span>
-                      <span className="text-[10.5px] text-zinc-500">點柱體查看詳情</span>
+                      <span className="text-[14px] font-semibold text-white">{trendData.chartTitle}</span>
+                      <span className="text-[10.5px] text-zinc-500">點選柱體切換月份</span>
                     </div>
                     <CashflowBarChart
                       series={trendData.series}
@@ -1397,36 +1603,258 @@
                     />
                   </div>
 
-                  {/* Period Pulse Mini-Grid */}
-                  <div className="grid grid-cols-3 gap-2 text-center">
+                  {/* Meaningful Multi-Period Average Cards (2-Col Stacked, Zero Truncation) */}
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div className="p-3 rounded-2xl bg-[#111114] border border-white/[0.08]">
-                      <div className="text-[10.5px] text-zinc-500">日均純支出</div>
-                      <div className="text-[13.5px] font-bold text-white tabular-nums mt-1 truncate">
-                        {Store.formatMoney(cashflowData.avgDailyExp, baseCur)}
+                      <div className="text-[11px] text-zinc-400">
+                        {trendData.avgUnit}純收入{trendData.activeCount > 0 ? ` (${trendData.activeCount}期)` : ''}
                       </div>
+                      <FullMoney amount={trendData.avgInc} currency={baseCur} size="md" className="font-bold text-emerald-400 block mt-1" />
                     </div>
                     <div className="p-3 rounded-2xl bg-[#111114] border border-white/[0.08]">
-                      <div className="text-[10.5px] text-zinc-500">純收支筆數</div>
-                      <div className="text-[13.5px] font-bold text-zinc-200 tabular-nums mt-1">
-                        {cashflowData.incTxCount + cashflowData.expTxCount} 筆
+                      <div className="text-[11px] text-zinc-400">
+                        {trendData.avgUnit}純支出{trendData.activeCount > 0 ? ` (${trendData.activeCount}期)` : ''}
+                      </div>
+                      <FullMoney amount={trendData.avgExp} currency={baseCur} size="md" className="font-bold text-white block mt-1" />
+                    </div>
+                  </div>
+
+                  {/* Actionable Key Insights List (Full-Width Rows -> Zero Truncation!) */}
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="text-zinc-400 shrink-0">區間累計淨結餘</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <FullMoney
+                          amount={trendData.sumNet}
+                          currency={baseCur}
+                          showPlus
+                          size="sm"
+                          className={trendData.sumNet >= 0 ? 'font-bold text-emerald-400' : 'font-bold text-rose-400'}
+                        />
+                        {trendData.sumInc > 0 && trendData.overallSavingsRate >= -99 && (
+                          <span className="text-[10.5px] text-zinc-500 tabular-nums">({trendData.overallSavingsRate}%)</span>
+                        )}
                       </div>
                     </div>
-                    <div className="p-3 rounded-2xl bg-[#111114] border border-white/[0.08]">
-                      <div className="text-[10.5px] text-zinc-500">最高消費日</div>
-                      <div className="text-[12.5px] font-bold text-amber-300 tabular-nums mt-1 truncate">
-                        {cashflowData.peakExpDay ? cashflowData.peakExpDay.slice(5) : '-'}
+
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                      <div className="min-w-0">
+                        <div className="text-zinc-400 text-[11px]">本期最大開銷類別</div>
+                        <div className="text-white font-semibold truncate mt-0.5">
+                          {cashflowData.topExpCat ? `${cashflowData.topExpCat.name}（佔 ${cashflowData.topExpCat.pct}%）` : '尚無支出紀錄'}
+                        </div>
                       </div>
+                      {cashflowData.topExpCat && (
+                        <FullMoney amount={cashflowData.topExpCat.amount} currency={baseCur} size="sm" className="font-bold text-amber-300 shrink-0" />
+                      )}
+                    </div>
+
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                      <div className="min-w-0">
+                        <div className="text-zinc-400 text-[11px]">本期最大單筆支出</div>
+                        <div className="text-white font-semibold truncate mt-0.5">
+                          {cashflowData.maxSingleExp
+                            ? `${cashflowData.maxSingleExp.title} · ${cashflowData.maxSingleExp.date.slice(5)}`
+                            : '尚無支出紀錄'}
+                        </div>
+                      </div>
+                      {cashflowData.maxSingleExp && (
+                        <FullMoney
+                          amount={cashflowData.maxSingleExp.amount}
+                          currency={cashflowData.maxSingleExp.currency}
+                          size="sm"
+                          className="font-bold text-white shrink-0"
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* SUB-VIEW 1.3: Funding Pool Spending Attribution */}
+              {/* SUB-VIEW 1.3: CATEGORY MoM / YoY COMPARISON (NEW!) */}
+              {cfSubView === 'COMPARE' && (
+                <div className="space-y-3">
+                  {/* Comparison Mode Bar: 環比 vs 同比 + 支出/收入 */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5">
+                      {[
+                        { v: 'MOM', l: '環比（較上期）' },
+                        { v: 'YOY', l: '同比（較去年）' }
+                      ].map((m) => (
+                        <button
+                          key={m.v}
+                          type="button"
+                          onClick={() => setCompareMode(m.v)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition whitespace-nowrap ${
+                            compareMode === m.v ? 'bg-white text-black' : 'text-zinc-400'
+                          }`}
+                        >
+                          {m.l}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
+                      {[
+                        { v: 'EXPENSE', l: '支出' },
+                        { v: 'INCOME', l: '收入' }
+                      ].map((t) => (
+                        <button
+                          key={t.v}
+                          type="button"
+                          onClick={() => setCfTypeTab(t.v)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold transition ${
+                            cfTypeTab === t.v ? 'bg-white text-black' : 'text-zinc-400'
+                          }`}
+                        >
+                          {t.l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Overall Comparison Summary Card (2-Col Stacked, Zero Truncation) */}
+                  <div className="rounded-2xl bg-[#13141A] border border-white/[0.11] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="text-zinc-400 truncate">
+                        {cfWindow.title} vs {cashflowData.compare.title}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 ${
+                        cashflowData.compare.deltaTotal === 0
+                          ? 'bg-white/10 text-zinc-300'
+                          : (cfTypeTab === 'EXPENSE' ? cashflowData.compare.deltaTotal <= 0 : cashflowData.compare.deltaTotal >= 0)
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}>
+                        {cashflowData.compare.deltaPct != null
+                          ? `${cashflowData.compare.deltaPct >= 0 ? '+' : ''}${cashflowData.compare.deltaPct}%`
+                          : (cashflowData.compare.curTotal > 0 ? '新增項目' : '無變化')}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                        <div className="text-[10.5px] text-zinc-400">本期{cfTypeTab === 'EXPENSE' ? '支出' : '收入'}</div>
+                        <FullMoney amount={cashflowData.compare.curTotal} currency={baseCur} size="md" className="font-bold text-white block mt-1" />
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                        <div className="text-[10.5px] text-zinc-400">{compareMode === 'YOY' ? '去年同期' : '上一期'}</div>
+                        <FullMoney amount={cashflowData.compare.prevTotal} currency={baseCur} size="md" className="font-bold text-zinc-400 block mt-1" />
+                      </div>
+                    </div>
+
+                    <div className="pt-1.5 border-t border-white/[0.06] flex items-center justify-between text-[12px]">
+                      <span className="text-zinc-400">總差額變動</span>
+                      <FullMoney
+                        amount={cashflowData.compare.deltaTotal}
+                        currency={baseCur}
+                        showPlus
+                        size="sm"
+                        className={`font-bold ${
+                          cashflowData.compare.deltaTotal === 0
+                            ? 'text-zinc-400'
+                            : (cfTypeTab === 'EXPENSE' ? cashflowData.compare.deltaTotal <= 0 : cashflowData.compare.deltaTotal >= 0)
+                            ? 'text-emerald-400'
+                            : 'text-amber-300'
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Per-Category Dual-Bar Comparison List */}
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-semibold text-white">各類別{compareMode === 'YOY' ? '同比' : '環比'}明細</span>
+                      <button
+                        type="button"
+                        onClick={() => setCompareSort((s) => (s === 'AMOUNT' ? 'DELTA' : 'AMOUNT'))}
+                        className="px-2.5 py-1 rounded-lg bg-white/[0.07] text-[11px] font-medium text-zinc-300 active:bg-white/15"
+                      >
+                        排序：{compareSort === 'AMOUNT' ? '按本期金額' : '按增減幅度'}
+                      </button>
+                    </div>
+
+                    {cashflowData.compare.rows.length === 0 ? (
+                      <div className="py-8 text-center text-[12.5px] text-zinc-500">兩期皆無{cfTypeTab === 'EXPENSE' ? '支出' : '收入'}紀錄</div>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06]">
+                        {cashflowData.compare.rows.map((row) => {
+                          const curBar = Math.max(row.curAmt > 0 ? 3 : 0, Math.round((row.curAmt / cashflowData.compare.maxVal) * 100));
+                          const prevBar = Math.max(row.prevAmt > 0 ? 3 : 0, Math.round((row.prevAmt / cashflowData.compare.maxVal) * 100));
+                          const isGood = cfTypeTab === 'EXPENSE' ? row.delta <= 0 : row.delta >= 0;
+                          const badgeText = row.pct != null
+                            ? `${row.pct >= 0 ? '+' : ''}${row.pct}%`
+                            : (row.curAmt > 0 ? '新增' : '歸零');
+
+                          return (
+                            <button
+                              key={row.id}
+                              type="button"
+                              onClick={() => setDetailCompareCat(row)}
+                              className="w-full py-3 space-y-2 text-left active:bg-white/[0.03] transition"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-6 h-6 rounded-lg bg-white/[0.06] flex items-center justify-center shrink-0"
+                                    style={{ color: row.color }}
+                                  >
+                                    <Icon name={row.icon} size={13} />
+                                  </span>
+                                  <span className="text-[13px] font-semibold text-white truncate">{row.name}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <FullMoney
+                                    amount={row.delta}
+                                    currency={baseCur}
+                                    showPlus
+                                    size="sm"
+                                    className={`font-semibold ${row.delta === 0 ? 'text-zinc-500' : isGood ? 'text-emerald-400' : 'text-amber-300'}`}
+                                  />
+                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
+                                    row.delta === 0
+                                      ? 'bg-white/10 text-zinc-400'
+                                      : isGood
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                  }`}>
+                                    {badgeText}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Dual Comparison Bars */}
+                              <div className="space-y-1.5">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] text-zinc-400 w-7 shrink-0">本期</span>
+                                  <div className="flex-1 h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                                    <div className="h-full rounded-full" style={{ width: `${curBar}%`, background: row.color }} />
+                                  </div>
+                                  <FullMoney amount={row.curAmt} currency={baseCur} size="sm" className="font-semibold text-white shrink-0" />
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] text-zinc-500 w-7 shrink-0">{compareMode === 'YOY' ? '去年' : '上期'}</span>
+                                  <div className="flex-1 h-1.5 rounded-full bg-white/[0.05] overflow-hidden">
+                                    <div className="h-full rounded-full bg-zinc-500/70" style={{ width: `${prevBar}%` }} />
+                                  </div>
+                                  <FullMoney amount={row.prevAmt} currency={baseCur} size="sm" className="text-zinc-400 shrink-0" />
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-VIEW 1.4: POOLS */}
               {cfSubView === 'POOLS' && (
                 <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[13.5px] font-semibold text-white">資金池消費歸屬</span>
-                    <span className="text-[11px] text-zinc-500">點選查看消費明細</span>
+                    <span className="text-[11px] text-zinc-500">點選查看明細</span>
                   </div>
                   {cashflowData.poolSpending.length === 0 ? (
                     <div className="py-8 text-center text-[12.5px] text-zinc-500">此區間尚無純支出歸屬紀錄</div>
@@ -1439,15 +1867,15 @@
                           onClick={() => setDetailPool(p)}
                           className="w-full p-3 rounded-2xl bg-black/40 border border-white/[0.07] space-y-2 text-left active:bg-white/[0.06] transition"
                         >
-                          <div className="flex items-center justify-between text-[13px] tabular-nums">
-                            <span className="flex items-center gap-2 text-white font-semibold">
-                              <span className="w-2.5 h-2.5 rounded-full" style={{ background: p.color }} />
-                              {p.name}
-                              <span className="text-[11px] font-normal text-zinc-500">({p.count}筆)</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-2 text-white text-[13px] font-semibold min-w-0">
+                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }} />
+                              <span className="truncate">{p.name}</span>
+                              <span className="text-[11px] font-normal text-zinc-500 shrink-0">({p.count}筆)</span>
                             </span>
-                            <span className="flex items-center gap-1 font-bold text-white">
-                              {Store.formatMoney(p.amount, baseCur)}
-                              <span className="text-[11px] font-medium text-zinc-400">({p.pct}%)</span>
+                            <span className="flex items-center gap-1 shrink-0">
+                              <FullMoney amount={p.amount} currency={baseCur} size="sm" className="font-bold text-white" />
+                              <span className="text-[10.5px] text-zinc-400 tabular-nums">({p.pct}%)</span>
                               <Icon name="chevronRight" size={14} className="text-zinc-500" />
                             </span>
                           </div>
@@ -1464,11 +1892,10 @@
           )}
 
           {/* ========================================================== */}
-          {/* TAB 2: NET WORTH (Compact Hero + 3 Single-Screen Sub-Views) */}
+          {/* TAB 2: NET WORTH (Zero-Truncation Balance Sheet)           */}
           {/* ========================================================== */}
           {reportTab === 'NETWORTH' && (
             <>
-              {/* Compact Hero Net Worth Card */}
               <div className="relative rounded-[20px] bg-[#13141A] border border-white/[0.11] p-3.5 space-y-2.5 overflow-hidden shadow-md">
                 <div
                   className="absolute inset-0 pointer-events-none"
@@ -1477,9 +1904,7 @@
                 <div className="relative flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[11px] text-sky-200/90">總淨資產 ({baseCur})</div>
-                    <div className="text-[26px] font-bold text-white tabular-nums tracking-tight leading-tight break-all mt-0.5">
-                      {Store.formatMoney(metrics.totalNetWorth, baseCur)}
-                    </div>
+                    <FullMoney amount={metrics.totalNetWorth} currency={baseCur} size="hero" className="font-bold text-white tracking-tight block mt-0.5" />
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/10 text-[11px] font-semibold text-zinc-300 tabular-nums shrink-0">
                     負債率 {balanceSheet.debtRatio}%
@@ -1512,38 +1937,29 @@
                 ]}
               />
 
-              {/* SUB-VIEW 2.1: Assets vs Liabilities Balance Sheet */}
               {nwSubView === 'OVERVIEW' && (
                 <div className="space-y-2.5">
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between text-[12px]">
                       <span className="font-semibold text-zinc-300">總資產明細</span>
-                      <span className="font-bold text-white tabular-nums">{Store.formatMoney(balanceSheet.grossAssets, baseCur)}</span>
+                      <FullMoney amount={balanceSheet.grossAssets} currency={baseCur} size="sm" className="font-bold text-white" />
                     </div>
-                    <div className="grid grid-cols-2 gap-2 text-[12px]">
+                    <div className="grid grid-cols-2 gap-2">
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
                         <div className="text-[10.5px] text-zinc-400">銀包活期</div>
-                        <div className="text-[14.5px] font-bold text-emerald-400 tabular-nums mt-0.5">
-                          {Store.formatMoney(metrics.walletTotal, baseCur)}
-                        </div>
+                        <FullMoney amount={metrics.walletTotal} currency={baseCur} size="md" className="font-bold text-emerald-400 block mt-1" />
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
                         <div className="text-[10.5px] text-zinc-400">定期 / 美債</div>
-                        <div className="text-[14.5px] font-bold text-amber-300 tabular-nums mt-0.5">
-                          {Store.formatMoney(Store.round2(balanceSheet.fdTotal + balanceSheet.tbillTotal), baseCur)}
-                        </div>
+                        <FullMoney amount={Store.round2(balanceSheet.fdTotal + balanceSheet.tbillTotal)} currency={baseCur} size="md" className="font-bold text-amber-300 block mt-1" />
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
                         <div className="text-[10.5px] text-zinc-400">股票 / ETF</div>
-                        <div className="text-[14.5px] font-bold text-violet-300 tabular-nums mt-0.5">
-                          {Store.formatMoney(balanceSheet.equityTotal, baseCur)}
-                        </div>
+                        <FullMoney amount={balanceSheet.equityTotal} currency={baseCur} size="md" className="font-bold text-violet-300 block mt-1" />
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
                         <div className="text-[10.5px] text-zinc-400">待收回代墊</div>
-                        <div className="text-[14.5px] font-bold text-sky-300 tabular-nums mt-0.5">
-                          {Store.formatMoney(metrics.pendingReceivables, baseCur)}
-                        </div>
+                        <FullMoney amount={metrics.pendingReceivables} currency={baseCur} size="md" className="font-bold text-sky-300 block mt-1" />
                       </div>
                     </div>
                   </div>
@@ -1551,27 +1967,22 @@
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between text-[12px]">
                       <span className="font-semibold text-zinc-300">負債明細</span>
-                      <span className="font-bold text-rose-400 tabular-nums">{Store.formatMoney(balanceSheet.totalLiabilities, baseCur)}</span>
+                      <FullMoney amount={balanceSheet.totalLiabilities} currency={baseCur} size="sm" className="font-bold text-rose-400" />
                     </div>
-                    <div className="grid grid-cols-2 gap-2 text-[12px]">
+                    <div className="grid grid-cols-2 gap-2">
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
                         <div className="text-[10.5px] text-zinc-400">信用卡待繳</div>
-                        <div className="text-[14.5px] font-bold text-rose-400 tabular-nums mt-0.5">
-                          {Store.formatMoney(metrics.cardDebt, baseCur)}
-                        </div>
+                        <FullMoney amount={metrics.cardDebt} currency={baseCur} size="md" className="font-bold text-rose-400 block mt-1" />
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
                         <div className="text-[10.5px] text-zinc-400">待償還借貸</div>
-                        <div className="text-[14.5px] font-bold text-amber-300 tabular-nums mt-0.5">
-                          {Store.formatMoney(metrics.pendingPayables, baseCur)}
-                        </div>
+                        <FullMoney amount={metrics.pendingPayables} currency={baseCur} size="md" className="font-bold text-amber-300 block mt-1" />
                       </div>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* SUB-VIEW 2.2: Multi-Currency Exposure */}
               {nwSubView === 'CURRENCY' && (
                 <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1586,18 +1997,23 @@
                         const col = Store.POOL_COLORS[idx % Store.POOL_COLORS.length];
                         return (
                           <div key={c.code} className="space-y-1.5">
-                            <div className="flex items-baseline justify-between gap-2 text-[12.5px] tabular-nums">
+                            <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10.5px] font-bold text-white">{c.code}</span>
-                                <span className="text-zinc-200 font-medium truncate">{Store.formatMoney(c.nativeTotal, c.code)}</span>
+                                <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10.5px] font-bold text-white shrink-0">{c.code}</span>
+                                <FullMoney amount={c.nativeTotal} currency={c.code} size="sm" className="text-zinc-200 font-medium" />
                               </div>
-                              <span className="text-white font-semibold shrink-0">
-                                {c.code !== baseCur && `≈ ${Store.formatMoney(c.baseTotal, baseCur)} · `}{c.pct}%
+                              <span className="text-[11.5px] text-zinc-300 font-semibold tabular-nums shrink-0">
+                                {c.pct}%
                               </span>
                             </div>
                             <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
                               <div className="h-full rounded-full" style={{ width: `${Math.max(2, c.pct)}%`, background: col }} />
                             </div>
+                            {c.code !== baseCur && (
+                              <div className="text-[10.5px] text-zinc-500 text-right tabular-nums">
+                                折合 ≈ {Store.formatMoney(c.baseTotal, baseCur)}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1606,7 +2022,6 @@
                 </div>
               )}
 
-              {/* SUB-VIEW 2.3: Wallet Funding Pools */}
               {nwSubView === 'POOLS' && (
                 <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1616,13 +2031,14 @@
                   <div className="space-y-3">
                     {balanceSheet.walletPools.map((p) => (
                       <div key={p.id} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-[12.5px] tabular-nums">
-                          <span className="flex items-center gap-1.5 text-zinc-200 font-medium">
-                            <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
-                            {p.name}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 text-[12.5px] text-zinc-200 font-medium min-w-0">
+                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: p.color }} />
+                            <span className="truncate">{p.name}</span>
                           </span>
-                          <span className="text-white font-semibold">
-                            {Store.formatMoney(p.amount, baseCur)} ({p.pct}%)
+                          <span className="flex items-center gap-1 shrink-0">
+                            <FullMoney amount={p.amount} currency={baseCur} size="sm" className="font-semibold text-white" />
+                            <span className="text-[10.5px] text-zinc-400 tabular-nums">({p.pct}%)</span>
                           </span>
                         </div>
                         <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
@@ -1637,11 +2053,11 @@
           )}
 
           {/* ========================================================== */}
-          {/* TAB 3: INVESTMENT PERFORMANCE (Compact Hero + 3 Sub-Views) */}
+          {/* TAB 3: STATISTICAL INVESTMENT ANALYTICS (Distinct!)        */}
           {/* ========================================================== */}
           {reportTab === 'INVEST' && (
             <>
-              {/* Compact Hero Investment Return Card */}
+              {/* Hero Return Card with 2x2 Grid (NO 3-Column Truncation!) */}
               <div className="relative rounded-[20px] bg-[#13141A] border border-white/[0.11] p-3.5 space-y-2.5 overflow-hidden shadow-md">
                 <div
                   className="absolute inset-0 pointer-events-none"
@@ -1651,40 +2067,64 @@
                   <div className="min-w-0">
                     <div className="text-[11px] text-amber-200/90">
                       {investPerf.isBounded
-                        ? `${invWindow.label} 已實現總收益 (${baseCur})`
-                        : `定存與投資綜合總損益 (${baseCur})`}
+                        ? `${invWindow.label} 已實現總回報 (${baseCur})`
+                        : `投資組合綜合總回報 (${baseCur})`}
                     </div>
-                    <div className={`text-[24px] font-bold tabular-nums tracking-tight leading-tight break-all mt-0.5 ${
-                      investPerf.grandReturnBase >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}>
-                      {Store.formatMoney(investPerf.grandReturnBase, baseCur, { showPlus: true })}
-                    </div>
+                    <FullMoney
+                      amount={investPerf.grandReturnBase}
+                      currency={baseCur}
+                      showPlus
+                      size="hero"
+                      className={`font-bold tracking-tight block mt-0.5 ${investPerf.grandReturnBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                    />
                   </div>
-                  {investPerf.hiddenCounted > 0 && (
-                    <span className="px-2 py-1 rounded-full bg-violet-500/20 border border-violet-400/30 text-[10px] font-semibold text-violet-200 shrink-0 whitespace-nowrap">
-                      含 {investPerf.hiddenCounted} 筆隱藏
-                    </span>
-                  )}
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    {!investPerf.isBounded && investPerf.activeCostBase > 0 && (
+                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums ${
+                        investPerf.totalRoiPct >= 0
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                          : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
+                      }`}>
+                        ROI {investPerf.totalRoiPct >= 0 ? '+' : ''}{investPerf.totalRoiPct}%
+                      </span>
+                    )}
+                    {investPerf.hiddenCounted > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-[9.5px] font-semibold text-violet-200">
+                        含 {investPerf.hiddenCounted} 筆隱藏歸檔
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="relative grid grid-cols-3 gap-1.5 pt-2 border-t border-white/[0.06] text-center tabular-nums">
-                  <div className="p-2 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10px] text-zinc-400">未實現</div>
-                    <div className={`text-[12.5px] font-bold mt-0.5 truncate ${investPerf.unrealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {Store.formatMoney(investPerf.unrealizedBase, baseCur, { showPlus: true })}
-                    </div>
+                {/* 2x2 Grid -> Every Full Amount Displayed Cleanly */}
+                <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
+                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                    <div className="text-[10.5px] text-zinc-400">未實現資本利得</div>
+                    <FullMoney
+                      amount={investPerf.unrealizedBase}
+                      currency={baseCur}
+                      showPlus
+                      size="md"
+                      className={`font-bold block mt-1 ${investPerf.unrealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                    />
                   </div>
-                  <div className="p-2 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10px] text-zinc-400">已實現</div>
-                    <div className={`text-[12.5px] font-bold mt-0.5 truncate ${investPerf.realizedCapBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {Store.formatMoney(investPerf.realizedCapBase, baseCur, { showPlus: true })}
-                    </div>
+                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                    <div className="text-[10.5px] text-zinc-400">已實現買賣損益</div>
+                    <FullMoney
+                      amount={investPerf.realizedCapBase}
+                      currency={baseCur}
+                      showPlus
+                      size="md"
+                      className={`font-bold block mt-1 ${investPerf.realizedCapBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                    />
                   </div>
-                  <div className="p-2 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10px] text-zinc-400">已收息</div>
-                    <div className="text-[12.5px] font-bold text-amber-300 mt-0.5 truncate">
-                      {Store.formatMoney(investPerf.dividendIntBase, baseCur, { showPlus: true })}
-                    </div>
+                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                    <div className="text-[10.5px] text-zinc-400">累計已收息 / 股息</div>
+                    <FullMoney amount={investPerf.dividendIntBase} currency={baseCur} showPlus size="md" className="font-bold text-amber-300 block mt-1" />
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                    <div className="text-[10.5px] text-zinc-400">活躍投入總本金</div>
+                    <FullMoney amount={investPerf.activeCostBase} currency={baseCur} size="md" className="font-bold text-zinc-200 block mt-1" />
                   </div>
                 </div>
               </div>
@@ -1693,61 +2133,138 @@
                 value={invSubView}
                 onChange={setInvSubView}
                 options={[
-                  { value: 'RANKING', label: `盈虧排行 (${investPerf.activeRanking.length})` },
-                  { value: 'TREND', label: '走勢摘要' },
-                  { value: 'REALIZED', label: `已實現 (${investPerf.realizedItems.length})` }
+                  { value: 'ALLOC', label: '配置統計' },
+                  { value: 'CONTRIB', label: '收益歸因' },
+                  { value: 'REALIZED', label: `歷史結算 (${investPerf.realizedItems.length})` }
                 ]}
               />
 
-              {/* SUB-VIEW 3.1: Active Holdings P&L Ranking */}
-              {invSubView === 'RANKING' && (
-                <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
-                  <div className="flex items-center justify-between text-[12px]">
-                    <span className="font-semibold text-white">活躍持倉未實現損益</span>
-                    {investPerf.expectedTermIntBase > 0 && (
-                      <span className="text-amber-300 tabular-nums">
-                        定期預估息 +{Store.formatMoney(investPerf.expectedTermIntBase, baseCur).replace(/^[A-Z$¥]+\s*/, '')}
+              {/* SUB-VIEW 3.1: STATISTICAL PORTFOLIO ANALYTICS (Weighted APR, Risk Split, Concentration) */}
+              {invSubView === 'ALLOC' && (
+                <div className="space-y-3">
+                  {/* Low-Risk vs Equity Risk Allocation */}
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[13.5px] font-semibold text-white">風險結構分佈</span>
+                      <span className="text-[11px] text-zinc-500 tabular-nums">
+                        低風險 {investPerf.lowRiskPct}% · 權益 {investPerf.equityPct}%
                       </span>
-                    )}
+                    </div>
+
+                    <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex gap-[1.5px]">
+                      {investPerf.lowRiskPct > 0 && <div className="h-full bg-amber-400" style={{ width: `${investPerf.lowRiskPct}%` }} />}
+                      {investPerf.equityPct > 0 && <div className="h-full bg-emerald-400" style={{ width: `${investPerf.equityPct}%` }} />}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                        <div className="flex items-center justify-between text-[10.5px] text-zinc-400">
+                          <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />定期 / 美債</span>
+                          <span className="tabular-nums">{investPerf.lowRiskPct}%</span>
+                        </div>
+                        <FullMoney amount={investPerf.lowRiskValBase} currency={baseCur} size="md" className="font-bold text-amber-200 block mt-1" />
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                        <div className="flex items-center justify-between text-[10.5px] text-zinc-400">
+                          <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />股票 / ETF</span>
+                          <span className="tabular-nums">{investPerf.equityPct}%</span>
+                        </div>
+                        <FullMoney amount={investPerf.equityValBase} currency={baseCur} size="md" className="font-bold text-emerald-300 block mt-1" />
+                      </div>
+                    </div>
                   </div>
-                  {investPerf.activeRanking.length === 0 ? (
-                    <div className="py-8 text-center text-[12.5px] text-zinc-500">尚無股票／ETF 或美債活躍持倉</div>
-                  ) : (
-                    <div className="space-y-3">
-                      {investPerf.activeRanking.map((r) => {
-                        const barPct = Math.max(4, Math.round((Math.abs(r.pnlBase) / investPerf.maxAbsPnl) * 100));
-                        const isPos = r.pnl >= 0;
-                        return (
-                          <div key={r.id} className="space-y-1">
-                            <div className="flex items-baseline justify-between gap-2 text-[12.5px] tabular-nums">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="font-bold text-white shrink-0">{r.ticker || r.name}</span>
-                                {r.ticker && <span className="text-[11px] text-zinc-500 truncate">{r.name}</span>}
-                              </div>
-                              <span className={`font-bold shrink-0 ${isPos ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {Store.formatMoney(r.pnl, r.currency, { showPlus: true })} ({isPos ? '+' : ''}{r.pnlPct}%)
+
+                  {/* Portfolio Yield & Efficiency Metrics (Full-Width Rows -> Zero Truncation) */}
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="text-zinc-400">定存／美債加權年化 (APR)</span>
+                      <span className="font-bold text-amber-300 tabular-nums">
+                        {investPerf.weightedApr > 0 ? `${investPerf.weightedApr}%` : '尚無固定收益部位'}
+                      </span>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                      <div className="min-w-0">
+                        <div className="text-zinc-400">預估年化被動利息</div>
+                        {investPerf.estMonthlyInterestBase > 0 && (
+                          <div className="text-[10.5px] text-zinc-500 tabular-nums">
+                            折合月均 ≈ {Store.formatMoney(investPerf.estMonthlyInterestBase, baseCur)}
+                          </div>
+                        )}
+                      </div>
+                      <FullMoney amount={investPerf.estAnnualInterestBase} currency={baseCur} showPlus size="sm" className="font-bold text-emerald-300 shrink-0" />
+                    </div>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="text-zinc-400">股票／ETF 帳面回報率</span>
+                      <span className={`font-bold tabular-nums ${investPerf.equityRoiPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {investPerf.equityCostBase > 0 ? `${investPerf.equityRoiPct >= 0 ? '+' : ''}${investPerf.equityRoiPct}%` : '-'}
+                      </span>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="text-zinc-400">累計手續費／稅費拖累</span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <FullMoney amount={-investPerf.totalFeesBase} currency={baseCur} size="sm" className="font-semibold text-zinc-200" />
+                        {investPerf.feeDragPct > 0 && (
+                          <span className="text-[10.5px] text-zinc-500 tabular-nums">({investPerf.feeDragPct}%)</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Top Holdings Concentration Risk Analysis */}
+                  {investPerf.topHoldings.length > 0 && (
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-white">持倉集中度（前 3 佔 {investPerf.top3Weight}%）</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${investPerf.concentrationStatus.cls}`}>
+                          {investPerf.concentrationStatus.label}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {investPerf.topHoldings.map((h, i) => (
+                          <div key={h.id} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums">
+                              <span className="text-zinc-200 font-medium truncate">
+                                {i + 1}. {h.label}
+                              </span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                <FullMoney amount={h.valBase} currency={baseCur} size="sm" className="text-zinc-300" />
+                                <span className="text-white font-bold">{h.weightPct}%</span>
                               </span>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <div className="flex-1 h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
-                                <div className={`h-full rounded-full ${isPos ? 'bg-emerald-400' : 'bg-rose-400'}`} style={{ width: `${barPct}%` }} />
-                              </div>
-                              <span className="text-[10.5px] text-zinc-500 tabular-nums shrink-0">
-                                值 {Store.formatMoney(r.marketValue, r.currency)}
-                              </span>
+                            <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                              <div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(2, h.weightPct)}%` }} />
                             </div>
                           </div>
-                        );
-                      })}
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* SUB-VIEW 3.2: Snapshot Trend & Latest Broker Statement Summary */}
-              {invSubView === 'TREND' && (
+              {/* SUB-VIEW 3.2: RETURN ATTRIBUTION, SNAPSHOT TREND & CONTRIBUTION */}
+              {invSubView === 'CONTRIB' && (
                 <div className="space-y-3">
-                  {(state.wealthSnapshots || []).length >= 2 ? (
+                  {/* Return Attribution Breakdown */}
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                    <div className="text-[13.5px] font-semibold text-white">收益來源歸因</div>
+                    <div className="divide-y divide-white/[0.06]">
+                      {[
+                        { label: '未實現資本利得', val: investPerf.unrealizedBase, color: investPerf.unrealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400' },
+                        { label: '已實現買賣損益', val: investPerf.realizedCapBase, color: investPerf.realizedCapBase >= 0 ? 'text-emerald-400' : 'text-rose-400' },
+                        { label: '股息與定存利息', val: investPerf.dividendIntBase, color: 'text-amber-300' },
+                        { label: '手續費／稅費支出', val: -investPerf.totalFeesBase, color: 'text-zinc-400' }
+                      ].map((row) => (
+                        <div key={row.label} className="py-2 flex items-center justify-between gap-2 text-[12.5px]">
+                          <span className="text-zinc-300">{row.label}</span>
+                          <FullMoney amount={row.val} currency={baseCur} showPlus={row.val > 0} size="sm" className={`font-bold ${row.color}`} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Snapshot Net Value Trend */}
+                  {(state.wealthSnapshots || []).length >= 2 && (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[13.5px] font-semibold text-white">結單歸檔市值走勢</span>
@@ -1755,12 +2272,9 @@
                       </div>
                       <SnapshotTrendChart snapshots={state.wealthSnapshots} baseCurrency={baseCur} />
                     </div>
-                  ) : (
-                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-6 text-center text-[12.5px] text-zinc-500">
-                      累積 2 期以上結單同步後，將自動繪製市值走勢折線圖。
-                    </div>
                   )}
 
+                  {/* Latest Broker Statement Summary (IBKR TWR / Dividends / Commissions) */}
                   {latestSnap && latestSnap.periodSummary && (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -1773,75 +2287,126 @@
                           </span>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-[11.5px] tabular-nums">
+                      <div className="grid grid-cols-2 gap-2">
                         {(latestSnap.periodSummary.netDividends || []).map((d, i) => (
-                          <div key={`nd_${i}`} className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.06] flex justify-between gap-1">
-                            <span className="text-zinc-400">期內淨股息</span>
-                            <span className="text-emerald-300 font-semibold">{Store.formatMoney(d.net, d.currency, { showPlus: true })}</span>
+                          <div key={`nd_${i}`} className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                            <div className="text-[10.5px] text-zinc-400">期內淨股息</div>
+                            <FullMoney amount={d.net} currency={d.currency} showPlus size="sm" className="text-emerald-300 font-bold block mt-0.5" />
                           </div>
                         ))}
                         {(latestSnap.periodSummary.realizedPnl || []).map((r, i) => (
-                          <div key={`rp_${i}`} className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.06] flex justify-between gap-1">
-                            <span className="text-zinc-400">結單已實現</span>
-                            <span className={`font-semibold ${r.amount >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                              {Store.formatMoney(r.amount, r.currency, { showPlus: true })}
-                            </span>
+                          <div key={`rp_${i}`} className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                            <div className="text-[10.5px] text-zinc-400">結單已實現</div>
+                            <FullMoney amount={r.amount} currency={r.currency} showPlus size="sm" className={`font-bold block mt-0.5 ${r.amount >= 0 ? 'text-emerald-300' : 'text-rose-300'}`} />
                           </div>
                         ))}
                         {(latestSnap.periodSummary.commissions || []).map((c, i) => (
-                          <div key={`cm_${i}`} className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.06] flex justify-between gap-1">
-                            <span className="text-zinc-400">期內佣金</span>
-                            <span className="text-zinc-300 font-semibold">{Store.formatMoney(c.amount, c.currency)}</span>
+                          <div key={`cm_${i}`} className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                            <div className="text-[10.5px] text-zinc-400">期內佣金</div>
+                            <FullMoney amount={c.amount} currency={c.currency} size="sm" className="text-zinc-300 font-bold block mt-0.5" />
                           </div>
                         ))}
                         {(latestSnap.periodSummary.brokerInterest || []).length > 0 && (
-                          <div className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.06] flex justify-between gap-1">
-                            <span className="text-zinc-400">券商利息</span>
-                            <span className="text-amber-300 font-semibold">
+                          <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                            <div className="text-[10.5px] text-zinc-400">券商利息</div>
+                            <div className="text-[12px] text-amber-300 font-bold tabular-nums mt-0.5">
                               {latestSnap.periodSummary.brokerInterest.map((bi) => Store.formatMoney(bi.amount, bi.currency)).join(' + ')}
-                            </span>
+                            </div>
                           </div>
                         )}
                       </div>
                     </div>
                   )}
 
-                  {investPerf.totalFeesBase > 0 && (
-                    <div className="px-3.5 py-2.5 rounded-2xl bg-[#111114] border border-white/[0.08] flex items-center justify-between text-[12px] tabular-nums">
-                      <span className="text-zinc-400">區間手續費 / 稅費累計</span>
-                      <span className="text-zinc-200 font-semibold">-{Store.formatMoney(investPerf.totalFeesBase, baseCur)}</span>
+                  {/* PnL Contribution by Position (Base Currency Standardized) */}
+                  {investPerf.contribList.length > 0 && (
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[13px] font-semibold text-white">各標的盈虧貢獻 ({baseCur})</span>
+                        <span className="text-[10.5px] text-zinc-500">按基準幣種排序</span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {investPerf.contribList.map((c) => {
+                          const barPct = Math.max(4, Math.round((Math.abs(c.pnlBase) / investPerf.maxAbsContrib) * 100));
+                          const isPos = c.pnlBase >= 0;
+                          return (
+                            <div key={c.id} className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-[12px]">
+                                <span className="font-semibold text-white truncate">{c.label}</span>
+                                <span className="flex items-center gap-1 shrink-0">
+                                  <FullMoney amount={c.pnlBase} currency={baseCur} showPlus size="sm" className={`font-bold ${isPos ? 'text-emerald-400' : 'text-rose-400'}`} />
+                                  <span className="text-[10.5px] text-zinc-400 tabular-nums">({isPos ? '+' : ''}{c.pnlPct}%)</span>
+                                </span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                                <div className={`h-full rounded-full ${isPos ? 'bg-emerald-400' : 'bg-rose-400'}`} style={{ width: `${barPct}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* SUB-VIEW 3.3: Realized & Closed Settlement Items */}
+              {/* SUB-VIEW 3.3: HISTORICAL REALIZED SETTLEMENTS + WIN RATE */}
               {invSubView === 'REALIZED' && (
-                <div className="rounded-2xl bg-[#111114] border border-white/[0.08] overflow-hidden">
-                  {investPerf.realizedItems.length === 0 ? (
-                    <div className="py-10 text-center text-[12.5px] text-zinc-500">
-                      此區間尚無已實現平倉、收息或結算紀錄
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-white/[0.06]">
-                      {investPerf.realizedItems.map((it) => (
-                        <div key={it.id} className="px-4 py-3 flex items-center justify-between gap-2.5">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[13px] font-semibold text-zinc-200 truncate">{it.title}</span>
-                              <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold shrink-0 ${it.badgeCls}`}>
-                                {it.badge}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-zinc-500 tabular-nums mt-0.5">{it.date}</div>
-                          </div>
-                          <span className={`text-[13.5px] font-bold tabular-nums shrink-0 ${it.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                            {Store.formatMoney(it.amount, it.currency, { showPlus: true })}
-                          </span>
+                <div className="space-y-3">
+                  {investPerf.realizedItems.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="p-3 rounded-2xl bg-[#111114] border border-white/[0.08]">
+                        <div className="text-[10.5px] text-zinc-400">區間已實現總淨額</div>
+                        <FullMoney
+                          amount={investPerf.realizedTotalBase}
+                          currency={baseCur}
+                          showPlus
+                          size="md"
+                          className={`font-bold block mt-1 ${investPerf.realizedTotalBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                        />
+                      </div>
+                      <div className="p-3 rounded-2xl bg-[#111114] border border-white/[0.08]">
+                        <div className="text-[10.5px] text-zinc-400">結算正報酬筆數</div>
+                        <div className="text-[15px] font-bold text-white tabular-nums mt-1">
+                          {investPerf.winCount} / {investPerf.realizedItems.length} 筆
+                          {investPerf.winRate != null && (
+                            <span className="text-[11px] text-emerald-300 ml-1">({investPerf.winRate}%)</span>
+                          )}
                         </div>
-                      ))}
+                      </div>
                     </div>
                   )}
+
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] overflow-hidden">
+                    {investPerf.realizedItems.length === 0 ? (
+                      <div className="py-10 text-center text-[12.5px] text-zinc-500">
+                        此區間尚無已實現平倉、收息或結算紀錄
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06]">
+                        {investPerf.realizedItems.map((it) => (
+                          <div key={it.id} className="px-3.5 py-3 flex items-center justify-between gap-2.5">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[13px] font-semibold text-zinc-200 truncate">{it.title}</span>
+                                <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold shrink-0 ${it.badgeCls}`}>
+                                  {it.badge}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-zinc-500 tabular-nums mt-0.5">{it.date}</div>
+                            </div>
+                            <FullMoney
+                              amount={it.amount}
+                              currency={it.currency}
+                              showPlus
+                              size="sm"
+                              className={`font-bold shrink-0 ${it.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </>
@@ -1941,10 +2506,11 @@
                   <div className="text-[11.5px] font-semibold text-zinc-400">小類別分佈</div>
                   {detailCat.subList.map((sub) => (
                     <div key={sub.name} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-[12.5px] tabular-nums">
+                      <div className="flex items-center justify-between gap-2 text-[12.5px]">
                         <span className="text-zinc-200 truncate">{sub.name}</span>
-                        <span className="text-white font-semibold shrink-0">
-                          {Store.formatMoney(sub.amount, baseCur)} ({sub.pct}%)
+                        <span className="flex items-center gap-1 shrink-0">
+                          <FullMoney amount={sub.amount} currency={baseCur} size="sm" className="font-semibold text-white" />
+                          <span className="text-[10.5px] text-zinc-400 tabular-nums">({sub.pct}%)</span>
                         </span>
                       </div>
                       <div className="h-1 rounded-full bg-white/[0.07] overflow-hidden">
@@ -1961,14 +2527,12 @@
                 </div>
                 <div className="divide-y divide-white/[0.06]">
                   {detailCat.txs.map((t) => (
-                    <div key={t.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px] tabular-nums">
+                    <div key={t.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
                       <div className="min-w-0">
                         <div className="text-white font-medium truncate">{t.title}</div>
-                        <div className="text-[11px] text-zinc-500">{t.date}</div>
+                        <div className="text-[11px] text-zinc-500 tabular-nums">{t.date}</div>
                       </div>
-                      <span className="text-white font-semibold shrink-0">
-                        {Store.formatMoney(t.amount, t.currency)}
-                      </span>
+                      <FullMoney amount={t.amount} currency={t.currency} size="sm" className="text-white font-semibold shrink-0" />
                     </div>
                   ))}
                 </div>
@@ -1977,7 +2541,59 @@
           )}
         </BottomSheet>
 
-        {/* ================= SHEET C: POOL SPENDING DRILL-DOWN DETAIL ================= */}
+        {/* ================= SHEET C: CATEGORY MoM/YoY SUB-CATEGORY COMPARE ================= */}
+        <BottomSheet
+          open={Boolean(detailCompareCat)}
+          title={detailCompareCat ? `${detailCompareCat.name} · ${compareMode === 'YOY' ? '同比' : '環比'}對比` : '分類對比'}
+          subtitle={detailCompareCat ? `${cfWindow.title} vs ${cashflowData.compare.title}` : ''}
+          onClose={() => setDetailCompareCat(null)}
+        >
+          {detailCompareCat && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08]">
+                  <div className="text-[11px] text-zinc-400">本期 ({detailCompareCat.curCount}筆)</div>
+                  <FullMoney amount={detailCompareCat.curAmt} currency={baseCur} size="md" className="font-bold text-white block mt-1" />
+                </div>
+                <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08]">
+                  <div className="text-[11px] text-zinc-400">{compareMode === 'YOY' ? '去年同期' : '上期'} ({detailCompareCat.prevCount}筆)</div>
+                  <FullMoney amount={detailCompareCat.prevAmt} currency={baseCur} size="md" className="font-bold text-zinc-400 block mt-1" />
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-black/45 border border-white/[0.08] overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-white/[0.06] text-[11.5px] font-semibold text-zinc-400">
+                  小類別變化明細 ({detailCompareCat.subDiffs.length})
+                </div>
+                <div className="divide-y divide-white/[0.06]">
+                  {detailCompareCat.subDiffs.map((sd) => {
+                    const isGood = cfTypeTab === 'EXPENSE' ? sd.delta <= 0 : sd.delta >= 0;
+                    return (
+                      <div key={sd.name} className="px-3.5 py-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                          <span className="text-white font-semibold truncate">{sd.name}</span>
+                          <FullMoney
+                            amount={sd.delta}
+                            currency={baseCur}
+                            showPlus
+                            size="sm"
+                            className={`font-bold shrink-0 ${sd.delta === 0 ? 'text-zinc-500' : isGood ? 'text-emerald-400' : 'text-amber-300'}`}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-zinc-400 tabular-nums">
+                          <span>本期 {Store.formatMoney(sd.curAmt, baseCur)}</span>
+                          <span>{compareMode === 'YOY' ? '去年' : '上期'} {Store.formatMoney(sd.prevAmt, baseCur)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </BottomSheet>
+
+        {/* ================= SHEET D: POOL SPENDING DRILL-DOWN DETAIL ================= */}
         <BottomSheet
           open={Boolean(detailPool)}
           title={detailPool ? `${detailPool.name} · ${cfWindow.title}` : '資金池消費'}
@@ -1987,14 +2603,12 @@
           {detailPool && (
             <div className="rounded-2xl bg-black/45 border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
               {detailPool.txs.map((t) => (
-                <div key={t.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px] tabular-nums">
+                <div key={t.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
                   <div className="min-w-0">
                     <div className="text-white font-medium truncate">{t.title}</div>
-                    <div className="text-[11px] text-zinc-500">{t.date}</div>
+                    <div className="text-[11px] text-zinc-500 tabular-nums">{t.date}</div>
                   </div>
-                  <span className="text-white font-semibold shrink-0">
-                    {Store.formatMoney(t.amount, t.currency)}
-                  </span>
+                  <FullMoney amount={t.amount} currency={t.currency} size="sm" className="text-white font-semibold shrink-0" />
                 </div>
               ))}
             </div>

@@ -1,16 +1,16 @@
-const CACHE_NAME = 'wealth-pwa-v2.0-stage4-r2';
+const CACHE_NAME = 'wealth-pwa-v2.0-stage4-r3';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './js/store.js?v=2.0-stage4-r2',
-  './js/ui.js?v=2.0-stage4-r2',
-  './js/mod1_wallet.js?v=2.0-stage4-r2',
-  './js/mod2_cards.js?v=2.0-stage4-r2',
-  './js/mod3_ledger.js?v=2.0-stage4-r2',
-  './js/mod4_wealth.js?v=2.0-stage4-r2',
-  './js/mod5_reports.js?v=2.0-stage4-r2',
-  './js/app.js?v=2.0-stage4-r2'
+  './js/store.js?v=2.0-stage4-r3',
+  './js/ui.js?v=2.0-stage4-r3',
+  './js/mod1_wallet.js?v=2.0-stage4-r3',
+  './js/mod2_cards.js?v=2.0-stage4-r3',
+  './js/mod3_ledger.js?v=2.0-stage4-r3',
+  './js/mod4_wealth.js?v=2.0-stage4-r3',
+  './js/mod5_reports.js?v=2.0-stage4-r3',
+  './js/app.js?v=2.0-stage4-r3'
 ];
 
 self.addEventListener('install', (event) => {
