@@ -3,11 +3,54 @@
 
   const { useState, useMemo, useCallback, useRef, useEffect } = React;
 
-  // ---- 2-Step Minimal Onboarding Flow ----
-  function OnboardingFlow({ onFinish }) {
+  function formatSyncTimestamp(iso) {
+    if (!iso) return '尚未同步';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function formatStorageBytes(bytes) {
+    const kb = Math.max(1, Math.round((Number(bytes) || 0) / 1024));
+    return kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb} KB`;
+  }
+
+  // ---- 2-Step Minimal Onboarding Flow (+ One-Tap New-Device Cloud Restore) ----
+  function OnboardingFlow({ onFinish, showToast }) {
+    const { BottomSheet, Icon } = window.WealthUI;
     const Store = window.WealthStore;
+    const Cloud = window.WealthCloud;
     const [step, setStep] = useState(1);
     const [currency, setCurrency] = useState('MOP');
+    const [restoreOpen, setRestoreOpen] = useState(false);
+    const [restoreToken, setRestoreToken] = useState('');
+    const [restoreGistId, setRestoreGistId] = useState('');
+    const [restorePass, setRestorePass] = useState('');
+    const [restoreBusy, setRestoreBusy] = useState(false);
+    const [restoreErr, setRestoreErr] = useState('');
+
+    const handleCloudRestore = async () => {
+      if (!restoreToken.trim()) {
+        setRestoreErr('請先貼上 GitHub Token');
+        return;
+      }
+      setRestoreBusy(true);
+      setRestoreErr('');
+      try {
+        const res = await Cloud.pullFromCloud({
+          token: restoreToken.trim(),
+          gistId: restoreGistId.trim(),
+          passphrase: restorePass
+        });
+        setRestoreOpen(false);
+        if (showToast) showToast(`已從雲端還原 ${res.txCount} 筆紀錄（${res.yearsCount} 個年份檔）`);
+      } catch (err) {
+        setRestoreErr(err && err.message ? err.message : '雲端還原失敗');
+      } finally {
+        setRestoreBusy(false);
+      }
+    };
 
     return (
       <div className="h-full w-full bg-black text-white flex flex-col justify-between px-6 safe-top" style={{ paddingBottom: 'max(28px, env(safe-area-inset-bottom))' }}>
@@ -48,9 +91,20 @@
             <div className="space-y-5">
               <div>
                 <h1 className="text-[28px] font-bold tracking-tight">選擇初始帳本</h1>
-                <p className="text-[14px] text-zinc-400 mt-1.5">所有帳目僅儲存於本機裝置，支援隨時 JSON 備份與還原。</p>
+                <p className="text-[14px] text-zinc-400 mt-1.5">資料存於本機 IndexedDB，並可啟用 GitHub 私有雲端加密自動同步。</p>
               </div>
               <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setRestoreOpen(true)}
+                  className="w-full p-5 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-white text-left active:scale-[0.99] transition"
+                >
+                  <div className="flex items-center gap-2 text-[16px] font-bold text-emerald-300">
+                    <Icon name="cloud" size={18} />
+                    <span>從 GitHub 雲端還原（換機專用）</span>
+                  </div>
+                  <div className="text-[12px] text-zinc-300 mt-1">輸入 Token（與加密密碼），自動拉回所有年份歷史帳目與設定</div>
+                </button>
                 <button
                   type="button"
                   onClick={() => onFinish(currency, true)}
@@ -91,6 +145,61 @@
             </button>
           )}
         </div>
+
+        <BottomSheet
+          open={restoreOpen}
+          title="從 GitHub 私有雲端還原"
+          subtitle="留空 Gist ID 將自動尋找您帳號內的 Wealth 私有備份"
+          onClose={() => setRestoreOpen(false)}
+          footer={
+            <button
+              type="button"
+              disabled={restoreBusy}
+              onClick={handleCloudRestore}
+              className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold disabled:opacity-50"
+            >
+              {restoreBusy ? '正在下載並解密還原…' : '立即還原全部帳本'}
+            </button>
+          }
+        >
+          <div className="space-y-3.5">
+            <div>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">GitHub Personal Access Token（僅需 Gist 權限）</label>
+              <input
+                type="password"
+                placeholder="ghp_... 或 github_pat_..."
+                value={restoreToken}
+                onChange={(e) => setRestoreToken(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">端對端加密密碼（若原機有設定請填寫）</label>
+              <input
+                type="password"
+                placeholder="未啟用加密可留空"
+                value={restorePass}
+                onChange={(e) => setRestorePass(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">私有 Gist ID（選填・留空自動搜尋）</label>
+              <input
+                type="text"
+                placeholder="留空自動偵測帳號中的備份 Gist"
+                value={restoreGistId}
+                onChange={(e) => setRestoreGistId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none font-mono"
+              />
+            </div>
+            {restoreErr && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-[12px] text-rose-300">
+                {restoreErr}
+              </div>
+            )}
+          </div>
+        </BottomSheet>
       </div>
     );
   }
@@ -556,16 +665,509 @@
     );
   }
 
+  // ---- Settings Sub-Sheet C: Cloud Sync (GitHub Private Gist + AES-256 E2EE + IndexedDB) ----
+  function CloudSyncSheet({ open, state, onClose, showToast }) {
+    const { Icon, BottomSheet, SegmentedControl } = window.WealthUI;
+    const Store = window.WealthStore;
+    const Cloud = window.WealthCloud;
+
+    const [tab, setTab] = useState('SYNC'); // SYNC | CONFIG | GUIDE
+    const [cloudStatus, setCloudStatus] = useState(() => Cloud.getStatus());
+
+    const [tokenInput, setTokenInput] = useState('');
+    const [gistIdInput, setGistIdInput] = useState('');
+    const [passInput, setPassInput] = useState('');
+    const [showSecrets, setShowSecrets] = useState(false);
+
+    const [conflictManifest, setConflictManifest] = useState(null);
+    const [revisions, setRevisions] = useState([]);
+    const [revLoading, setRevLoading] = useState(false);
+    const [revOpen, setRevOpen] = useState(false);
+    const [opError, setOpError] = useState('');
+
+    useEffect(() => {
+      return Cloud.subscribe((next) => setCloudStatus(next));
+    }, []);
+
+    useEffect(() => {
+      if (!open) return;
+      const curCfg = Cloud.getConfig();
+      setTokenInput(curCfg.token || '');
+      setGistIdInput(curCfg.gistId || '');
+      setPassInput(curCfg.passphrase || '');
+      setConflictManifest(null);
+      setOpError('');
+      setRevOpen(false);
+      setTab(Cloud.getStatus().configured ? 'SYNC' : 'CONFIG');
+    }, [open]);
+
+    const storageStats = useMemo(() => Store.getStorageStats(), [state, open]);
+
+    const handleConnectSave = async () => {
+      setOpError('');
+      setConflictManifest(null);
+      try {
+        const res = await Cloud.testAndConnect({
+          token: tokenInput,
+          gistId: gistIdInput,
+          passphrase: passInput
+        });
+        setGistIdInput(res.gistId || '');
+        if (res.mode === 'CREATED_NEW') {
+          showToast(`已建立私有雲端備份（@${res.username}）`);
+          setTab('SYNC');
+        } else if (res.mode === 'FOUND_EXISTING') {
+          showToast(`已自動尋獲帳號既有備份（@${res.username}）`);
+          if (res.remoteManifest && res.remoteManifest.updatedAt) {
+            setConflictManifest(res.remoteManifest);
+          }
+          setTab('SYNC');
+        } else {
+          showToast(`雲端連線驗證成功（@${res.username}）`);
+          setTab('SYNC');
+        }
+      } catch (err) {
+        setOpError(err && err.message ? err.message : '連線失敗');
+      }
+    };
+
+    const handlePush = async (force) => {
+      setOpError('');
+      try {
+        const res = await Cloud.pushToCloud({ force: Boolean(force), reason: 'MANUAL' });
+        if (res && res.conflict) {
+          setConflictManifest(res.remoteManifest);
+          showToast('偵測到雲端有更新版本，請確認同步方向');
+          return;
+        }
+        setConflictManifest(null);
+        showToast(
+          `上雲成功：${res.txCount} 筆（更新 ${res.uploadedYears} / ${res.totalYears} 個年檔${res.encrypted ? ' · AES-256 加密' : ''}）`
+        );
+      } catch (err) {
+        setOpError(err && err.message ? err.message : '上傳失敗');
+      }
+    };
+
+    const handlePull = async (sha) => {
+      setOpError('');
+      const confirmMsg = sha
+        ? '確定要將本機帳本回滾至此歷史版本？本機目前尚未上雲的改動將被取代。'
+        : '確定從雲端還原最新版本覆蓋本機帳本？';
+      if (!window.confirm(confirmMsg)) return;
+      try {
+        const res = await Cloud.pullFromCloud({ sha: sha || null });
+        setConflictManifest(null);
+        showToast(`已還原 ${res.txCount} 筆紀錄（${res.yearsCount} 個年份檔）`);
+      } catch (err) {
+        setOpError(err && err.message ? err.message : '還原失敗');
+      }
+    };
+
+    const handleLoadRevisions = async () => {
+      if (revOpen) {
+        setRevOpen(false);
+        return;
+      }
+      setRevOpen(true);
+      setRevLoading(true);
+      setOpError('');
+      try {
+        const list = await Cloud.listRevisions();
+        setRevisions(list);
+      } catch (err) {
+        setOpError(err && err.message ? err.message : '無法讀取歷史版本');
+      } finally {
+        setRevLoading(false);
+      }
+    };
+
+    const handleCopyGistId = () => {
+      if (!cloudStatus.gistId) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cloudStatus.gistId).then(() => showToast('已複製 Gist ID')).catch(() => {});
+      }
+    };
+
+    return (
+      <BottomSheet
+        open={open}
+        title="雲端自動同步與本機儲存"
+        subtitle="IndexedDB 本機大容量 ＋ GitHub Private Gist 分年備份"
+        maxHeight="90dvh"
+        onClose={onClose}
+      >
+        <div className="space-y-4">
+          <SegmentedControl
+            value={tab}
+            onChange={(v) => { setTab(v); setOpError(''); }}
+            options={[
+              { value: 'SYNC', label: '同步控制' },
+              { value: 'CONFIG', label: '連線與加密' },
+              { value: 'GUIDE', label: '設定教學' }
+            ]}
+          />
+
+          {opError && (
+            <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-[12px] text-rose-200 leading-relaxed">
+              {opError}
+            </div>
+          )}
+
+          {/* ================= TAB 1: SYNC STATUS & VERSION ROLLBACK ================= */}
+          {tab === 'SYNC' && (
+            <div className="space-y-3.5">
+              {/* Local + Cloud Health Summary */}
+              <div className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] space-y-2.5 text-[12.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">本機資料庫引擎</span>
+                  <span className="font-semibold text-emerald-300 tabular-nums">
+                    {storageStats.engine} · {formatStorageBytes(storageStats.approxBytes)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">資料分年結構</span>
+                  <span className="text-zinc-200 tabular-nums">
+                    {storageStats.txCount} 筆明細（{Math.max(1, storageStats.yearsCount)} 個年份檔）
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                  <span className="text-zinc-400">雲端連線帳號</span>
+                  <span className="font-semibold text-white">
+                    {cloudStatus.configured ? `@${cloudStatus.username || 'GitHub'}` : '尚未連線'}
+                  </span>
+                </div>
+                {cloudStatus.configured && (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">端對端加密保護</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                        cloudStatus.encrypted
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}>
+                        {cloudStatus.encrypted ? 'AES-256-GCM 已啟用' : '未設加密密碼'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">最近一次同步</span>
+                      <span className="text-zinc-200 tabular-nums">
+                        {formatSyncTimestamp(cloudStatus.lastSyncAt)}
+                        {cloudStatus.lastSyncDirection ? ` (${cloudStatus.lastSyncDirection === 'PUSH' ? '上雲' : '還原'})` : ''}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400 shrink-0">私有 Gist ID</span>
+                      <button
+                        type="button"
+                        onClick={handleCopyGistId}
+                        className="text-[11.5px] font-mono text-sky-300 truncate max-w-[190px] underline underline-offset-2"
+                      >
+                        {cloudStatus.gistId}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Conflict Warning Banner (Anti-Overwrite Protection) */}
+              {conflictManifest && (
+                <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/40 space-y-2.5">
+                  <div className="text-[13px] font-bold text-amber-200">偵測到雲端已有更新（或既有）備份</div>
+                  <div className="text-[11.5px] text-zinc-200 leading-relaxed tabular-nums">
+                    雲端時間：{formatSyncTimestamp(conflictManifest.updatedAt)} · 共 {conflictManifest.txCount || 0} 筆紀錄。為避免誤覆蓋舊資料，請明確選擇方向：
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={cloudStatus.busy}
+                      onClick={() => handlePull(null)}
+                      className="py-2.5 rounded-xl bg-emerald-400 text-black text-[12.5px] font-bold"
+                    >
+                      以雲端還原本機
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cloudStatus.busy}
+                      onClick={() => handlePush(true)}
+                      className="py-2.5 rounded-xl bg-white/10 border border-white/15 text-amber-200 text-[12.5px] font-semibold"
+                    >
+                      強制本機覆蓋雲端
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!cloudStatus.configured ? (
+                <div className="p-5 rounded-2xl bg-white/[0.04] border border-dashed border-white/15 text-center space-y-3">
+                  <div className="text-[13px] text-zinc-300">尚未連結 GitHub Private Gist 雲端備份</div>
+                  <div className="flex gap-2 justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setTab('CONFIG')}
+                      className="px-4 py-2 rounded-xl bg-white text-black text-[13px] font-bold"
+                    >
+                      前往設定連線
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('GUIDE')}
+                      className="px-4 py-2 rounded-xl bg-white/10 text-zinc-200 text-[13px] font-medium"
+                    >
+                      查看申請步驟
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Manual Sync Action Buttons */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={cloudStatus.busy}
+                      onClick={() => handlePush(false)}
+                      className="py-3 rounded-2xl bg-emerald-400 text-black text-[13.5px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition disabled:opacity-50"
+                    >
+                      <Icon name="upload" size={15} />
+                      <span>{cloudStatus.busy ? '同步中…' : '立即上傳備份'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cloudStatus.busy}
+                      onClick={() => handlePull(null)}
+                      className="py-3 rounded-2xl bg-white/10 border border-white/15 text-white text-[13.5px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition disabled:opacity-50"
+                    >
+                      <Icon name="download" size={15} />
+                      <span>從雲端還原</span>
+                    </button>
+                  </div>
+
+                  {/* Automation Toggles */}
+                  <div className="rounded-2xl bg-black/45 border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => Cloud.updatePreferences({ autoDaily: !cloudStatus.autoDaily })}
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-semibold text-white">每日自動上雲（推薦開啟）</div>
+                        <div className="text-[11px] text-zinc-400 mt-0.5">每天首次開啟 App 時自動背景備份一次</div>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                        cloudStatus.autoDaily ? 'bg-emerald-400 text-black' : 'bg-white/10 text-zinc-400'
+                      }`}>
+                        {cloudStatus.autoDaily ? '已開啟' : '關閉'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => Cloud.updatePreferences({ autoOnChange: !cloudStatus.autoOnChange })}
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-semibold text-white">記帳變更後自動上雲</div>
+                        <div className="text-[11px] text-zinc-400 mt-0.5">新增或修改帳目 15 秒後自動同步當年度檔案</div>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                        cloudStatus.autoOnChange ? 'bg-sky-400 text-black' : 'bg-white/10 text-zinc-400'
+                      }`}>
+                        {cloudStatus.autoOnChange ? '已開啟' : '關閉'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Git Revision History Rollback (Version Upgrade Safety Net!) */}
+                  <div className="rounded-2xl bg-black/45 border border-white/[0.08] overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={handleLoadRevisions}
+                      className="w-full px-3.5 py-3 flex items-center justify-between text-left active:bg-white/[0.04]"
+                    >
+                      <div>
+                        <div className="text-[13.5px] font-semibold text-white">歷史版本回滾（防新版異常）</div>
+                        <div className="text-[11px] text-zinc-400 mt-0.5">可一鍵回復至過去 15 次任一雲端備份點</div>
+                      </div>
+                      <Icon name="chevronDown" size={15} className={`text-zinc-400 transition-transform ${revOpen ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {revOpen && (
+                      <div className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
+                        {revLoading ? (
+                          <div className="py-5 text-center text-[12px] text-zinc-400">正在載入 Git 版本紀錄…</div>
+                        ) : revisions.length === 0 ? (
+                          <div className="py-5 text-center text-[12px] text-zinc-500">尚無歷史版本</div>
+                        ) : (
+                          revisions.map((rv, idx) => (
+                            <div key={rv.sha} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px]">
+                              <div className="min-w-0">
+                                <div className="text-zinc-200 font-medium tabular-nums">
+                                  {formatSyncTimestamp(rv.committedAt)}
+                                  {idx === 0 && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">最新</span>}
+                                </div>
+                                <div className="text-[10.5px] text-zinc-500 font-mono">
+                                  #{rv.sha.slice(0, 7)} · +{rv.additions} / -{rv.deletions}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={cloudStatus.busy}
+                                onClick={() => handlePull(rv.sha)}
+                                className="px-2.5 py-1.5 rounded-lg bg-white/10 text-zinc-100 text-[11px] font-semibold active:bg-white/20 shrink-0"
+                              >
+                                回滾此版
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* ================= TAB 2: CONNECTION & E2EE CONFIG ================= */}
+          {tab === 'CONFIG' && (
+            <div className="space-y-3.5">
+              <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 text-[11.5px] text-emerald-200 leading-relaxed flex items-start gap-2">
+                <Icon name="shield" size={16} className="shrink-0 mt-0.5 text-emerald-300" />
+                <span>
+                  您的 Token 與加密密碼<strong>僅儲存在本機裝置</strong>，絕不會寫入匯出 JSON，亦不會上傳至程式碼倉庫。設定加密密碼後，帳本會在本機以 <strong>AES-256-GCM</strong> 加密才上雲。
+                </span>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[12px] text-zinc-400">GitHub Token（僅需 Gist 讀寫權限）</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowSecrets((p) => !p)}
+                    className="text-[11px] text-sky-300"
+                  >
+                    {showSecrets ? '隱藏明文' : '顯示明文'}
+                  </button>
+                </div>
+                <input
+                  type={showSecrets ? 'text' : 'password'}
+                  placeholder="貼上 ghp_... 或 github_pat_..."
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white font-mono outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[12px] text-zinc-400 block mb-1.5">端對端加密密碼（強烈建議設定）</label>
+                <input
+                  type={showSecrets ? 'text' : 'password'}
+                  placeholder="自訂密碼（留空則以明文存於私有 Gist）"
+                  value={passInput}
+                  onChange={(e) => setPassInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                />
+                <p className="text-[11px] text-amber-300/85 mt-1">
+                  請務必妥善保存（如存於 iPhone 密碼 App），遺忘加密密碼將無法解密還原雲端備份。
+                </p>
+              </div>
+
+              <div>
+                <label className="text-[12px] text-zinc-400 block mb-1.5">私有 Gist ID（首次設定請留空）</label>
+                <input
+                  type="text"
+                  placeholder="留空會自動尋找既有備份或建立全新私有 Gist"
+                  value={gistIdInput}
+                  onChange={(e) => setGistIdInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white font-mono outline-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={cloudStatus.busy}
+                onClick={handleConnectSave}
+                className="w-full py-3.5 rounded-2xl bg-white text-black text-[14.5px] font-bold active:scale-[0.99] transition disabled:opacity-50"
+              >
+                {cloudStatus.busy ? '驗證連線中…' : '測試連線並自動設定私有備份'}
+              </button>
+
+              {cloudStatus.configured && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('確定斷開此裝置的雲端連線？（不會刪除本機資料或雲端 Gist 備份）')) {
+                      Cloud.disconnect();
+                      setTokenInput('');
+                      setGistIdInput('');
+                      setPassInput('');
+                      showToast('已斷開雲端連線');
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-[13px] font-semibold"
+                >
+                  斷開此裝置雲端連線
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* ================= TAB 3: STEP-BY-STEP SECURITY GUIDE ================= */}
+          {tab === 'GUIDE' && (
+            <div className="space-y-3 text-[12.5px] text-zinc-300 leading-relaxed">
+              <div className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] space-y-2">
+                <div className="text-[13.5px] font-bold text-white">步驟 1：建立最小權限 GitHub Token（約 1 分鐘）</div>
+                <ol className="list-decimal list-inside space-y-1.5 text-zinc-300">
+                  <li>登入 GitHub ➔ 右上角頭像 ➔ <strong>Settings</strong> ➔ 左側最底 <strong>Developer settings</strong>。</li>
+                  <li>點選 <strong>Personal access tokens</strong> ➔ <strong>Fine-grained tokens</strong>（或 Tokens classic）➔ <strong>Generate new token</strong>。</li>
+                  <li>名稱填 <code className="px-1 py-0.5 rounded bg-white/10 text-emerald-300">wealth-backup</code>，到期日建議設 1 年（或無期限）。</li>
+                  <li><strong>關鍵安全設定</strong>：Repository access 保持 <strong>No access</strong>；僅在 Account permissions 裡把 <strong>Gists</strong> 設為 <strong>Read and write</strong>（Classic 則只勾選 <code className="px-1 py-0.5 rounded bg-white/10">gist</code> 一項）。</li>
+                  <li>產生後立即複製這串 Token（存進 iPhone「密碼」App 備用）。</li>
+                </ol>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] space-y-2">
+                <div className="text-[13.5px] font-bold text-white">步驟 2：在 App 內啟用加密同步</div>
+                <ol className="list-decimal list-inside space-y-1.5 text-zinc-300">
+                  <li>切回上方「<strong>連線與加密</strong>」分頁，貼上 Token。</li>
+                  <li>輸入一組你自訂的「<strong>端對端加密密碼</strong>」（Gist ID 留空）。</li>
+                  <li>按「<strong>測試連線並自動設定私有備份</strong>」，系統會自動建立私密 Gist 並完成首次分年上雲。</li>
+                </ol>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] space-y-1.5">
+                <div className="text-[13.5px] font-bold text-emerald-300">換新手機 / 更新版本防呆機制</div>
+                <p>
+                  • <strong>每日自動上雲</strong>：開啟 App 自動把當年度檔案增量同步，舊年份靜態封存永久保留。<br />
+                  • <strong>版本升級防寫壞</strong>：每次上雲均保留 Git 歷史紀錄，可隨時在「同步控制 ➔ 歷史版本回滾」一鍵回復。<br />
+                  • <strong>換機 30 秒還原</strong>：新手機加入主畫面後，在引導頁點「從 GitHub 雲端還原」，貼上 Token 與加密密碼即可自動尋回所有年份帳目。
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </BottomSheet>
+    );
+  }
+
   // ---- Settings View ----
   function SettingsView({ state, showToast }) {
     const { Icon, BottomSheet, NumericInput } = window.WealthUI;
     const Store = window.WealthStore;
 
+    const Cloud = window.WealthCloud;
+    const [cloudOpen, setCloudOpen] = useState(false);
+    const [cloudStatus, setCloudStatus] = useState(() => Cloud.getStatus());
     const [catMgrOpen, setCatMgrOpen] = useState(false);
     const [poolMgrOpen, setPoolMgrOpen] = useState(false);
     const [diagOpen, setDiagOpen] = useState(false);
     const [fxOpen, setFxOpen] = useState(false);
     const fileInputRef = useRef(null);
+
+    useEffect(() => {
+      return Cloud.subscribe((next) => setCloudStatus(next));
+    }, []);
+    const storageStats = useMemo(() => Store.getStorageStats(), [state]);
 
     const diagnostics = useMemo(() => (diagOpen ? Store.runDiagnostics() : []), [diagOpen, state]);
     const vpDiag = typeof window !== 'undefined' ? (window.__VIEWPORT_DIAG__ || {}) : {};
@@ -601,6 +1203,56 @@
 
     return (
       <div className="space-y-4 pb-6">
+        {/* Group 0: Cloud Auto-Sync & IndexedDB Storage (Primary Safety Card) */}
+        <button
+          type="button"
+          onClick={() => setCloudOpen(true)}
+          className="w-full rounded-2xl bg-[#13141A] border border-white/[0.12] p-4 text-left active:bg-white/[0.06] transition space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                cloudStatus.configured ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/20 text-sky-300'
+              }`}>
+                <Icon name="cloud" size={18} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[14.5px] font-bold text-white truncate">雲端自動同步與本機儲存</div>
+                <div className="text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                  {cloudStatus.configured
+                    ? `GitHub @${cloudStatus.username || 'Gist'} · ${cloudStatus.syncedToday ? '今日已備份' : (cloudStatus.lastSyncAt ? formatSyncTimestamp(cloudStatus.lastSyncAt) : '待同步')}`
+                    : '點擊設定 GitHub 私有雲端備份（含加密教學）'}
+                </div>
+              </div>
+            </div>
+            <Icon name="chevronRight" size={16} className="text-zinc-500 shrink-0" />
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap text-[10.5px]">
+            <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-300 tabular-nums">
+              {storageStats.engine} · {formatStorageBytes(storageStats.approxBytes)}
+            </span>
+            {cloudStatus.configured ? (
+              <>
+                <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                  cloudStatus.syncedToday ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                }`}>
+                  {cloudStatus.syncedToday ? '今日已上雲' : '今日尚未上雲'}
+                </span>
+                {cloudStatus.encrypted && (
+                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-semibold">
+                    AES-256 加密
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold">
+                未設定雲端備份
+              </span>
+            )}
+          </div>
+        </button>
+
         {/* Group 1: Default Account, Categories & Attribution Pools */}
         <div className="rounded-2xl bg-[#111114] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
           <div className="px-4 py-3.5 flex items-center justify-between gap-3">
@@ -763,6 +1415,7 @@
           Wealth PWA · Schema v{Store.SCHEMA_VERSION} · {Store.APP_VERSION}
         </div>
 
+        <CloudSyncSheet open={cloudOpen} state={state} onClose={() => setCloudOpen(false)} showToast={showToast} />
         <CategoryManagerSheet open={catMgrOpen} state={state} onClose={() => setCatMgrOpen(false)} showToast={showToast} />
         <PoolManagerSheet open={poolMgrOpen} state={state} onClose={() => setPoolMgrOpen(false)} showToast={showToast} />
 
@@ -863,6 +1516,12 @@
     const ASSET_ORDER = ['WALLET', 'CARDS', 'WEALTH'];
 
     useEffect(() => {
+      if (window.WealthCloud && window.WealthCloud.initAutoSync) {
+        window.WealthCloud.initAutoSync(showToast);
+      }
+    }, [showToast]);
+
+    useEffect(() => {
       if (activeTab !== 'ASSETS') {
         setIsAssetDetailFocused(false);
       }
@@ -952,6 +1611,7 @@
     if (!state.meta.onboardingDone) {
       return (
         <OnboardingFlow
+          showToast={showToast}
           onFinish={(cur, useDemo) => {
             Store.completeOnboarding(cur, useDemo);
             showToast(useDemo ? '已載入通用範例帳本' : '空白帳本已就緒');

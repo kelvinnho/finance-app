@@ -2,7 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 4 r3';
+  const APP_VERSION = 'Stage 5 r1';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -855,6 +855,8 @@
           baseCurrency: base,
           privacyMode: false,
           defaultExpenseSource: null,
+          updatedAt: null,
+          revision: 0,
           fxRates: buildFxMap(base)
         },
         raw.meta || {},
@@ -921,28 +923,187 @@
     return next;
   }
 
+  // ---- IndexedDB Primary Storage Engine (Gigabyte-Scale, Non-Blocking, Auto-Migrated from localStorage) ----
+  const IDB_NAME = 'WealthLedgerDB';
+  const IDB_VERSION = 1;
+  const IDB_STORE = 'kv';
+  const IDB_KEY = STORAGE_KEY;
+
+  const storageStatus = {
+    engine: 'localStorage',
+    idbSupported: typeof indexedDB !== 'undefined',
+    idbReady: false,
+    idbHydrated: false,
+    persisted: false,
+    approxBytes: 0,
+    lastSavedAt: null,
+    mirrorSkipped: false,
+    error: null
+  };
+
+  let idbPromise = null;
+  function openIdb() {
+    if (!storageStatus.idbSupported) return Promise.resolve(null);
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+        req.onupgradeneeded = (ev) => {
+          const db = ev.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = (ev) => {
+          storageStatus.idbReady = true;
+          storageStatus.engine = 'IndexedDB';
+          resolve(ev.target.result);
+        };
+        req.onerror = () => {
+          storageStatus.error = 'IndexedDB 無法開啟，回退至本機快取';
+          resolve(null);
+        };
+      } catch (e) {
+        storageStatus.error = String(e && e.message ? e.message : e);
+        resolve(null);
+      }
+    });
+    return idbPromise;
+  }
+
+  function idbGet(key) {
+    return openIdb().then((db) => {
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  function idbPut(key, val) {
+    return openIdb().then((db) => {
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(val, key);
+          tx.oncomplete = () => {
+            storageStatus.idbReady = true;
+            storageStatus.engine = 'IndexedDB';
+            storageStatus.lastSavedAt = new Date().toISOString();
+            resolve(true);
+          };
+          tx.onerror = () => resolve(false);
+        } catch (e) {
+          resolve(false);
+        }
+      });
+    });
+  }
+
   let state = (function loadInitial() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return migrateState(JSON.parse(saved));
+      if (saved) {
+        storageStatus.approxBytes = saved.length * 2;
+        return migrateState(JSON.parse(saved));
+      }
     } catch (e) {}
     return createInitialUnboardedState();
   })();
 
   const listeners = new Set();
 
-  function persist() {
+  function persist(opts) {
+    const o = opts || {};
+    if (o.bumpTimestamp !== false) {
+      if (!state.meta) state.meta = {};
+      state.meta.updatedAt = new Date().toISOString();
+      state.meta.revision = (Number(state.meta.revision) || 0) + 1;
+    }
+
+    let serialized = '';
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      serialized = JSON.stringify(state);
+      storageStatus.approxBytes = serialized.length * 2;
     } catch (e) {}
+
+    // 1. Primary write: IndexedDB (non-blocking, gigabyte-scale, zero 5MB ceiling)
+    idbPut(IDB_KEY, state);
+
+    // 2. Fast-boot mirror: localStorage (ONLY when under 3.2 MB to avoid ever throwing QuotaExceededError)
+    if (serialized && serialized.length < 1600000) {
+      try {
+        localStorage.setItem(STORAGE_KEY, serialized);
+        storageStatus.mirrorSkipped = false;
+      } catch (e) {
+        storageStatus.mirrorSkipped = true;
+      }
+    } else {
+      storageStatus.mirrorSkipped = true;
+    }
   }
 
-  function notify() {
-    persist();
+  function emit(metaInfo) {
+    const info = metaInfo || { source: 'LOCAL' };
     listeners.forEach((fn) => {
-      try { fn(state); } catch (e) {}
+      try { fn(state, info); } catch (e) {}
     });
   }
+
+  function notify(opts) {
+    persist(opts);
+    emit({ source: (opts && opts.source) || 'LOCAL' });
+  }
+
+  // Asynchronous IndexedDB hydration & seamless migration on boot
+  (function hydrateFromIdbOnBoot() {
+    if (!storageStatus.idbSupported) {
+      storageStatus.idbHydrated = true;
+      return;
+    }
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().then((ok) => {
+        storageStatus.persisted = Boolean(ok);
+      }).catch(() => {});
+    }
+
+    idbGet(IDB_KEY).then((idbRaw) => {
+      storageStatus.idbHydrated = true;
+      if (idbRaw && typeof idbRaw === 'object') {
+        const idbState = migrateState(idbRaw);
+        const idbTime = Date.parse((idbState.meta && idbState.meta.updatedAt) || '') || 0;
+        const lsTime = Date.parse((state.meta && state.meta.updatedAt) || '') || 0;
+        const idbOnboarded = Boolean(idbState.meta && idbState.meta.onboardingDone);
+        const lsOnboarded = Boolean(state.meta && state.meta.onboardingDone);
+
+        // Prefer IndexedDB whenever localStorage is empty/unboarded OR IndexedDB is newer/larger
+        if ((idbOnboarded && !lsOnboarded) || idbTime > lsTime || (idbTime === lsTime && (idbState.transactions || []).length > (state.transactions || []).length)) {
+          state = idbState;
+          try {
+            const ser = JSON.stringify(state);
+            storageStatus.approxBytes = ser.length * 2;
+          } catch (_) {}
+          emit({ source: 'IDB_HYDRATE' });
+          return;
+        }
+      }
+      // First-time upgrade: migrate existing localStorage ledger silently into IndexedDB
+      if (state && state.meta && state.meta.onboardingDone) {
+        idbPut(IDB_KEY, state);
+      }
+      emit({ source: 'IDB_READY' });
+    }).catch(() => {
+      storageStatus.idbHydrated = true;
+    });
+  })();
 
   function cloneState() {
     return JSON.parse(JSON.stringify(state));
@@ -2205,6 +2366,31 @@
     getAllCardsSettlementSummary,
 
     getState() {
+      return state;
+    },
+
+    getStorageStats() {
+      const years = new Set();
+      (state.transactions || []).forEach((tx) => {
+        if (tx && tx.date && tx.date.length >= 4) years.add(tx.date.slice(0, 4));
+      });
+      return Object.assign({}, storageStatus, {
+        txCount: (state.transactions || []).length,
+        yearsCount: years.size,
+        years: Array.from(years).sort(),
+        updatedAt: (state.meta && state.meta.updatedAt) || null,
+        revision: (state.meta && state.meta.revision) || 0
+      });
+    },
+
+    hydrateFromCloudState(rawObj) {
+      const next = migrateState(rawObj);
+      if (next.meta && !next.meta.updatedAt) {
+        next.meta.updatedAt = new Date().toISOString();
+      }
+      state = next;
+      persist({ bumpTimestamp: false });
+      emit({ source: 'CLOUD_PULL' });
       return state;
     },
 
@@ -3949,6 +4135,14 @@
         label: '分類與資金池交叉結算設定',
         ok: state.pools.length > 0 && state.categories.length > 0,
         detail: `${state.pools.length} 個資金池（已綁定找數戶口 ${boundPools} 個）`
+      });
+
+      const kb = Math.max(1, Math.round((storageStatus.approxBytes || 0) / 1024));
+      const sizeStr = kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb} KB`;
+      checks.push({
+        label: '本機資料庫引擎 (IndexedDB)',
+        ok: storageStatus.idbReady || !storageStatus.error,
+        detail: `${storageStatus.engine} · 已用 ${sizeStr} · ${(state.transactions || []).length} 筆明細${storageStatus.persisted ? '（系統持久化已授權）' : ''}`
       });
 
       return checks;

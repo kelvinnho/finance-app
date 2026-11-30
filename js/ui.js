@@ -273,6 +273,27 @@
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
         );
+      case 'cloud':
+        return (
+          <svg {...props}>
+            <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+          </svg>
+        );
+      case 'shield':
+        return (
+          <svg {...props}>
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <polyline points="9 12 11 14 15 10" />
+          </svg>
+        );
+      case 'refresh':
+        return (
+          <svg {...props}>
+            <polyline points="23 4 23 10 17 10" />
+            <polyline points="1 20 1 14 7 14" />
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+          </svg>
+        );
       case 'upload':
         return (
           <svg {...props}>
