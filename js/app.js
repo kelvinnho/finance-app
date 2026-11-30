@@ -184,7 +184,7 @@
               />
             </div>
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">私有 Gist ID（選填・留空自動搜尋）</label>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">私有 Gist ID（留空自動搜尋）</label>
               <input
                 type="text"
                 placeholder="留空自動偵測帳號中的備份 Gist"
@@ -263,8 +263,8 @@
     return (
       <BottomSheet
         open={open}
-        title="分類、小類別與資金池關聯"
-        subtitle="點選任一大類設定預設小類與自動關聯的資金池"
+        title="分類與用途設定"
+        subtitle="設定各分類的小類及預設用途"
         onClose={() => { setSelectedCatId(null); setAddingCat(false); onClose(); }}
         footer={footerContent}
       >
@@ -300,7 +300,7 @@
                             <span>·</span>
                             <span className="inline-flex items-center gap-1">
                               {pObj && <span className="w-1.5 h-1.5 rounded-full" style={{ background: pObj.color }} />}
-                              預設池：{poolName(cat.defaultPoolId)}
+                              用途：{poolName(cat.defaultPoolId)}
                             </span>
                           </div>
                         </div>
@@ -326,7 +326,7 @@
                 />
               </div>
               <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">預設自動關聯資金池</label>
+                <label className="text-[12px] text-zinc-400 block mb-1.5">預設用途分類</label>
                 <select
                   value={catDraft.defaultPoolId}
                   onChange={(e) => setCatDraft((p) => Object.assign({}, p, { defaultPoolId: e.target.value }))}
@@ -398,12 +398,12 @@
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
                 />
                 <div>
-                  <label className="text-[11px] text-zinc-400 block mb-1">此大類預設歸屬資金池</label>
+                  <label className="text-[11px] text-zinc-400 block mb-1">預設用途分類</label>
                   <select
                     value={activeCat.defaultPoolId || ''}
                     onChange={(e) => {
                       Store.updateCategory(activeCat.id, { defaultPoolId: e.target.value });
-                      showToast('已更新預設資金池');
+                      showToast('已更新預設用途');
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
                   >
@@ -433,11 +433,11 @@
                       value={sub.defaultPoolId || ''}
                       onChange={(e) => {
                         Store.updateSubcategory(activeCat.id, sub.id, { defaultPoolId: e.target.value || null });
-                        showToast(`已更新「${sub.name}」資金池關聯`);
+                        showToast(`已更新「${sub.name}」預設用途`);
                       }}
                       className="w-full px-3 py-1.5 rounded-lg bg-black/60 border border-white/10 text-[12px] text-zinc-200 outline-none"
                     >
-                      <option value="">繼承大類預設（{poolName(activeCat.defaultPoolId)}）</option>
+                      <option value="">沿用大類預設（{poolName(activeCat.defaultPoolId)}）</option>
                       {state.pools.map((p) => <option key={p.id} value={p.id}>獨立指定：{p.name}</option>)}
                     </select>
                   </div>
@@ -459,7 +459,7 @@
                       onChange={(e) => setNewSubPool(e.target.value)}
                       className="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[12px] text-zinc-200 outline-none"
                     >
-                      <option value="">繼承大類資金池</option>
+                      <option value="">沿用大類預設</option>
                       {state.pools.map((p) => <option key={p.id} value={p.id}>指定：{p.name}</option>)}
                     </select>
                     <button
@@ -530,7 +530,7 @@
 
     const handleSave = () => {
       if (!draft.name.trim()) {
-        showToast('請輸入資金池名稱');
+        showToast('請輸入用途名稱');
         return;
       }
       const [accId, balId] = draft.settlementKey ? draft.settlementKey.split('::') : [null, null];
@@ -543,10 +543,10 @@
       };
       if (editingId === 'NEW') {
         Store.addPool(payload);
-        showToast('已新增資金池');
+        showToast('已新增用途分類');
       } else if (editingId) {
         Store.updatePool(editingId, payload);
-        showToast('已更新資金池與找數綁定');
+        showToast('已更新用途及找數設定');
       }
       setEditingId(null);
     };
@@ -554,19 +554,19 @@
     const footerContent = editingId ? (
       <div className="flex gap-2">
         <button type="button" onClick={() => setEditingId(null)} className="px-5 py-3 rounded-2xl bg-white/10 text-zinc-200 text-[14px]">返回</button>
-        <button type="button" onClick={handleSave} className="flex-1 py-3 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold">儲存資金池設定</button>
+        <button type="button" onClick={handleSave} className="flex-1 py-3 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold">儲存設定</button>
       </div>
     ) : (
       <button type="button" onClick={startNew} className="w-full py-3.5 rounded-2xl bg-white text-black text-[15px] font-bold flex items-center justify-center gap-1.5">
-        <Icon name="plus" size={16} /> 新增歸屬資金池
+        <Icon name="plus" size={16} /> 新增用途分類
       </button>
     );
 
     return (
       <BottomSheet
         open={open}
-        title="歸屬資金池與找數帳戶"
-        subtitle="綁定各資金池對應的銀行找數戶口，支援信用卡交叉結算"
+        title="用途分類與找數戶口"
+        subtitle="為各用途分類綁定預設找數銀行戶口"
         onClose={() => { setEditingId(null); onClose(); }}
         footer={footerContent}
       >
@@ -594,9 +594,9 @@
                       <button
                         type="button"
                         onClick={() => {
-                          if (window.confirm(`確定刪除資金池「${p.name}」？`)) {
+                          if (window.confirm(`確定刪除用途分類「${p.name}」？`)) {
                             Store.deletePool(p.id);
-                            showToast('已刪除資金池');
+                            showToast('已刪除用途分類');
                           }
                         }}
                         className="p-2 rounded-xl bg-rose-500/15 text-rose-400"
@@ -612,7 +612,7 @@
         ) : (
           <div className="space-y-4">
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">資金池名稱</label>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">用途名稱</label>
               <input
                 type="text"
                 placeholder="例如：日常開支、家庭共同、旅遊專項"
@@ -650,7 +650,7 @@
               </div>
             </div>
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">用途說明（選填）</label>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">備註</label>
               <input
                 type="text"
                 placeholder="例如：管理費、水電與超市買菜"
@@ -752,7 +752,7 @@
     const handlePull = async (sha) => {
       setOpError('');
       const confirmMsg = sha
-        ? '確定要將本機帳本回滾至此歷史版本？本機目前尚未上雲的改動將被取代。'
+        ? '確定還原至此舊版本？本機尚未備份的改動將會被覆蓋。'
         : '確定從雲端還原最新版本覆蓋本機帳本？';
       if (!window.confirm(confirmMsg)) return;
       try {
@@ -950,7 +950,7 @@
                       className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left"
                     >
                       <div className="min-w-0">
-                        <div className="text-[13.5px] font-semibold text-white">每日自動上雲（推薦開啟）</div>
+                        <div className="text-[13.5px] font-semibold text-white">每日自動上雲</div>
                         <div className="text-[11px] text-zinc-400 mt-0.5">每天首次開啟 App 時自動背景備份一次</div>
                       </div>
                       <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
@@ -985,7 +985,7 @@
                       className="w-full px-3.5 py-3 flex items-center justify-between text-left active:bg-white/[0.04]"
                     >
                       <div>
-                        <div className="text-[13.5px] font-semibold text-white">歷史版本回滾（防新版異常）</div>
+                        <div className="text-[13.5px] font-semibold text-white">還原舊版本</div>
                         <div className="text-[11px] text-zinc-400 mt-0.5">可一鍵回復至過去 15 次任一雲端備份點</div>
                       </div>
                       <Icon name="chevronDown" size={15} className={`text-zinc-400 transition-transform ${revOpen ? 'rotate-180' : ''}`} />
@@ -1015,7 +1015,7 @@
                                 onClick={() => handlePull(rv.sha)}
                                 className="px-2.5 py-1.5 rounded-lg bg-white/10 text-zinc-100 text-[11px] font-semibold active:bg-white/20 shrink-0"
                               >
-                                回滾此版
+                                還原此版
                               </button>
                             </div>
                           ))
@@ -1119,7 +1119,7 @@
                 <div className="text-[13.5px] font-bold text-white">步驟 1：建立最小權限 GitHub Token（約 1 分鐘）</div>
                 <ol className="list-decimal list-inside space-y-1.5 text-zinc-300">
                   <li>登入 GitHub ➔ 右上角頭像 ➔ <strong>Settings</strong> ➔ 左側最底 <strong>Developer settings</strong>。</li>
-                  <li>點選 <strong>Personal access tokens</strong> ➔ <strong>Fine-grained tokens</strong>（或 Tokens classic）➔ <strong>Generate new token</strong>。</li>
+                  <li>點擊 <strong>Personal access tokens</strong> ➔ <strong>Fine-grained tokens</strong>（或 Tokens classic）➔ <strong>Generate new token</strong>。</li>
                   <li>名稱填 <code className="px-1 py-0.5 rounded bg-white/10 text-emerald-300">wealth-backup</code>，到期日建議設 1 年（或無期限）。</li>
                   <li><strong>關鍵安全設定</strong>：Repository access 保持 <strong>No access</strong>；僅在 Account permissions 裡把 <strong>Gists</strong> 設為 <strong>Read and write</strong>（Classic 則只勾選 <code className="px-1 py-0.5 rounded bg-white/10">gist</code> 一項）。</li>
                   <li>產生後立即複製這串 Token（存進 iPhone「密碼」App 備用）。</li>
@@ -1139,7 +1139,7 @@
                 <div className="text-[13.5px] font-bold text-emerald-300">換新手機 / 更新版本防呆機制</div>
                 <p>
                   • <strong>每日自動上雲</strong>：開啟 App 自動把當年度檔案增量同步，舊年份靜態封存永久保留。<br />
-                  • <strong>版本升級防寫壞</strong>：每次上雲均保留 Git 歷史紀錄，可隨時在「同步控制 ➔ 歷史版本回滾」一鍵回復。<br />
+                  • <strong>版本升級防寫壞</strong>：每次上雲均保留 Git 歷史紀錄，可隨時在「同步控制 ➔ 還原舊版本」一鍵回復。<br />
                   • <strong>換機 30 秒還原</strong>：新手機加入主畫面後，在引導頁點「從 GitHub 雲端還原」，貼上 Token 與加密密碼即可自動尋回所有年份帳目。
                 </p>
               </div>
@@ -1298,7 +1298,7 @@
             <div>
               <div className="text-[14px] font-medium text-white">分類與預設小類別管理</div>
               <div className="text-[11px] text-zinc-500">
-                共 {state.categories.length} 個大類 · {totalSubCount} 個小類快選項（支援自動關聯資金池）
+                {state.categories.length} 個大類 · {totalSubCount} 個小類
               </div>
             </div>
             <Icon name="chevronRight" size={16} className="text-zinc-500 shrink-0" />
@@ -1310,21 +1310,53 @@
             className="w-full px-4 py-3.5 flex items-center justify-between text-left active:bg-white/[0.04]"
           >
             <div>
-              <div className="text-[14px] font-medium text-white">歸屬資金池與自動找數戶口</div>
+              <div className="text-[14px] font-medium text-white">用途分類與找數戶口</div>
               <div className="text-[11px] text-zinc-500">
-                管理 {state.pools.length} 個資金池及對應的跨帳戶／信用卡結算銀行戶口
+                管理 {state.pools.length} 個用途分類及綁定的找數戶口
               </div>
             </div>
             <Icon name="chevronRight" size={16} className="text-zinc-500 shrink-0" />
           </button>
         </div>
 
-        {/* Group 2: Currency & Privacy */}
+        {/* Group 2: Theme, Currency & Privacy */}
         <div className="rounded-2xl bg-[#111114] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[14px] font-medium text-white">外觀主題</div>
+              <div className="text-[11px] text-zinc-500">自由切換淺色或深色介面</div>
+            </div>
+            <div data-segmented="true" className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
+              {[
+                { v: 'light', l: '淺色', ic: 'sun' },
+                { v: 'dark', l: '深色', ic: 'moon' }
+              ].map((opt) => {
+                const active = (state.meta.theme || 'light') === opt.v;
+                return (
+                  <button
+                    key={opt.v}
+                    type="button"
+                    data-seg-active={active ? 'true' : undefined}
+                    onClick={() => {
+                      Store.setTheme(opt.v);
+                      showToast(opt.v === 'dark' ? '已切換為深色模式' : '已切換為淺色模式');
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1 transition ${
+                      active ? 'bg-[#26262C] text-white shadow-sm' : 'text-zinc-400'
+                    }`}
+                  >
+                    <Icon name={opt.ic} size={13} />
+                    <span>{opt.l}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="px-4 py-3.5 flex items-center justify-between">
             <div>
               <div className="text-[14px] font-medium text-white">主計價幣種</div>
-              <div className="text-[11px] text-zinc-500">總資產與報表基準幣種</div>
+              <div className="text-[11px] text-zinc-500">總資產及報表基準幣種</div>
             </div>
             <select
               value={state.meta.baseCurrency}
@@ -1370,8 +1402,8 @@
             className="w-full px-4 py-3.5 flex items-center justify-between text-left active:bg-white/[0.04]"
           >
             <div>
-              <div className="text-[14px] font-medium text-white">帳務一致性與視區診斷</div>
-              <div className="text-[11px] text-zinc-500">檢查帳務閉環與 iOS 獨立全螢幕高度</div>
+              <div className="text-[14px] font-medium text-white">帳目檢查與畫面資訊</div>
+              <div className="text-[11px] text-zinc-500">核對帳目資料及螢幕顯示狀態</div>
             </div>
             <Icon name="chevronRight" size={16} className="text-zinc-500" />
           </button>
@@ -1445,7 +1477,7 @@
           </div>
         </BottomSheet>
 
-        <BottomSheet open={diagOpen} title="帳務一致性與視區診斷" onClose={() => setDiagOpen(false)}>
+        <BottomSheet open={diagOpen} title="帳目檢查與畫面資訊" onClose={() => setDiagOpen(false)}>
           <div className="space-y-3">
             {diagnostics.map((item, i) => (
               <div key={i} className="p-3.5 rounded-xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-2">
@@ -1459,10 +1491,10 @@
               </div>
             ))}
             <div className="p-3.5 rounded-xl bg-black/45 border border-white/[0.08] text-[12px] text-zinc-400 space-y-1 tabular-nums">
-              <div className="text-white font-semibold mb-1">裝置視區讀數</div>
+              <div className="text-white font-semibold mb-1">裝置顯示資訊</div>
               <div>模式：{vpDiag.isStandalone ? 'PWA 獨立主畫面' : '瀏覽器模式'} ({vpDiag.isIOS ? 'iOS' : 'Non-iOS'})</div>
               <div>innerHeight：{vpDiag.innerHeight || window.innerHeight}px · screen.height：{vpDiag.screenHeight || window.screen.height}px</div>
-              <div>鎖定高度 (--app-height)：{vpDiag.appliedHeight || window.innerHeight}px</div>
+              <div>畫面高度：{vpDiag.appliedHeight || window.innerHeight}px</div>
             </div>
           </div>
         </BottomSheet>
@@ -1623,8 +1655,6 @@
     const hideAssetsChrome = activeTab === 'ASSETS' && isAssetDetailFocused;
     const pageTitle = hideAssetsChrome
       ? null
-      : activeTab === 'ASSETS'
-      ? '資產'
       : activeTab === 'SETTINGS'
       ? '設定'
       : null;
@@ -1667,20 +1697,32 @@
           )}
 
           {activeTab === 'ASSETS' && (
-            <div className={hideAssetsChrome ? '' : 'space-y-4'}>
+            <div className={hideAssetsChrome ? '' : 'space-y-3.5'}>
               {!hideAssetsChrome && (
-                <SegmentedControl
-                  value={assetSubTab}
-                  onChange={(next) => {
-                    setIsAssetDetailFocused(false);
-                    setAssetSubTab(next);
-                  }}
-                  options={[
-                    { value: 'WALLET', label: '銀包' },
-                    { value: 'CARDS', label: '信用卡' },
-                    { value: 'WEALTH', label: '定存投資' }
-                  ]}
-                />
+                <div className="flex items-center gap-2 pt-0.5">
+                  <div className="flex-1 min-w-0">
+                    <SegmentedControl
+                      value={assetSubTab}
+                      onChange={(next) => {
+                        setIsAssetDetailFocused(false);
+                        setAssetSubTab(next);
+                      }}
+                      options={[
+                        { value: 'WALLET', label: '銀包' },
+                        { value: 'CARDS', label: '信用卡' },
+                        { value: 'WEALTH', label: '定存投資' }
+                      ]}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => Store.togglePrivacy()}
+                    aria-label="切換隱私遮罩"
+                    className="w-9 h-9 rounded-full bg-[#141417] border border-white/[0.08] flex items-center justify-center text-zinc-300 active:bg-white/15 shrink-0"
+                  >
+                    <Icon name={state.meta.privacyMode ? 'eyeOff' : 'eye'} size={15} />
+                  </button>
+                </div>
               )}
               {assetSubTab === 'WALLET' && (
                 <WalletView

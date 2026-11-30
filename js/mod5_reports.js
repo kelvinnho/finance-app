@@ -117,7 +117,7 @@
   }
 
   // ---- Pure SVG Interactive Dual-Bar Trend Chart (Expanded Height + Full Non-Truncated Selected Strip) ----
-  function CashflowBarChart({ series, selectedKey, onSelect, baseCurrency, privacyMode }) {
+  function CashflowBarChart({ series, selectedKey, onSelect, baseCurrency, privacyMode, isLight }) {
     const Store = window.WealthStore;
     if (!series || series.length === 0) return null;
 
@@ -180,7 +180,7 @@
                 x2={vbW - padR}
                 y1={y}
                 y2={y}
-                stroke="rgba(255,255,255,0.06)"
+                stroke={isLight ? "rgba(15,23,42,0.08)" : "rgba(255,255,255,0.06)"}
                 strokeDasharray="3 3"
                 strokeWidth="1"
               />
@@ -192,7 +192,7 @@
             x2={vbW - padR}
             y1={padT + chartH}
             y2={padT + chartH}
-            stroke="rgba(255,255,255,0.12)"
+            stroke={isLight ? "rgba(15,23,42,0.16)" : "rgba(255,255,255,0.12)"}
             strokeWidth="1"
           />
 
@@ -216,7 +216,7 @@
                     width={Math.max(4, slotW - 3)}
                     height={chartH + 26}
                     rx="7"
-                    fill="rgba(255,255,255,0.07)"
+                    fill={isLight ? "rgba(15,23,42,0.06)" : "rgba(255,255,255,0.07)"}
                   />
                 )}
                 <rect
@@ -225,7 +225,7 @@
                   width={barW}
                   height={incH}
                   rx={Math.min(4, barW / 2)}
-                  fill={isSel ? '#34D399' : 'rgba(52,211,153,0.58)'}
+                  fill={isLight ? (isSel ? '#059669' : 'rgba(5,150,105,0.52)') : (isSel ? '#34D399' : 'rgba(52,211,153,0.58)')}
                 />
                 <rect
                   x={cx + gap / 2}
@@ -233,7 +233,7 @@
                   width={barW}
                   height={expH}
                   rx={Math.min(4, barW / 2)}
-                  fill={isSel ? '#F4F4F5' : 'rgba(212,212,216,0.42)'}
+                  fill={isLight ? (isSel ? '#1E293B' : 'rgba(51,65,85,0.38)') : (isSel ? '#F4F4F5' : 'rgba(212,212,216,0.42)')}
                 />
                 {showTick && (
                   <text
@@ -242,7 +242,7 @@
                     textAnchor="middle"
                     fontSize={isDense ? '8' : '9.5'}
                     fontWeight={isSel ? '700' : '500'}
-                    fill={isSel ? '#FFFFFF' : '#71717A'}
+                    fill={isLight ? (isSel ? '#0F172A' : '#64748B') : (isSel ? '#FFFFFF' : '#71717A')}
                   >
                     {item.shortLabel}
                   </text>
@@ -258,7 +258,7 @@
               <span className="w-2 h-2 rounded-sm bg-emerald-400" /> 純收入
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-sm bg-zinc-200" /> 純支出
+              <span className={`w-2 h-2 rounded-sm ${isLight ? "bg-slate-700" : "bg-zinc-200"}`} /> 純支出
             </span>
           </div>
           <span>{privacyMode ? '隱私模式' : `座標上限 ${formatCompactBase(maxVal)}`}</span>
@@ -268,7 +268,7 @@
   }
 
   // ---- Pure SVG Interactive Donut Chart ----
-  function CategoryDonut({ slices, total, activeId, onSelect, baseCurrency, centerTitle }) {
+  function CategoryDonut({ slices, total, activeId, onSelect, baseCurrency, centerTitle, isLight }) {
     const Store = window.WealthStore;
     const size = 136;
     const stroke = 16;
@@ -290,7 +290,7 @@
       <div className="flex items-center gap-3.5">
         <div className="relative w-[136px] h-[136px] shrink-0">
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-            <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={stroke} />
+            <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={isLight ? "rgba(15,23,42,0.08)" : "rgba(255,255,255,0.07)"} strokeWidth={stroke} />
             {segments.map(({ slice, len, offset }) => {
               const isAct = activeId === slice.id;
               const gapLen = slices.length > 1 ? 2.2 : 0;
@@ -339,7 +339,7 @@
             </button>
           ))}
           {slices.length > 4 && (
-            <div className="text-[10px] text-zinc-500 px-2">另有 {slices.length - 4} 項（點下方看明細）</div>
+            <div className="text-[10px] text-zinc-500 px-2">另有 {slices.length - 4} 項</div>
           )}
         </div>
       </div>
@@ -347,7 +347,7 @@
   }
 
   // ---- Pure SVG Snapshot Trend Line Chart ----
-  function SnapshotTrendChart({ snapshots, baseCurrency }) {
+  function SnapshotTrendChart({ snapshots, baseCurrency, isLight }) {
     const chrono = useMemo(() => [...(snapshots || [])].reverse(), [snapshots]);
     const [activeIdx, setActiveIdx] = useState(chrono.length - 1);
 
@@ -398,7 +398,7 @@
             </linearGradient>
           </defs>
 
-          <line x1={padL} x2={vbW - padR} y1={padT + plotH} y2={padT + plotH} stroke="rgba(255,255,255,0.10)" strokeWidth="1" />
+          <line x1={padL} x2={vbW - padR} y1={padT + plotH} y2={padT + plotH} stroke={isLight ? "rgba(15,23,42,0.14)" : "rgba(255,255,255,0.10)"} strokeWidth="1" />
           <path d={areaD} fill="url(#snapAreaGrad)" />
           <path d={lineD} fill="none" stroke="#34D399" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
 
@@ -408,8 +408,8 @@
               <g key={p.s.id} onClick={() => setActiveIdx(p.idx)} className="cursor-pointer">
                 <circle cx={p.x} cy={p.y} r="14" fill="transparent" />
                 {isSel && <circle cx={p.x} cy={p.y} r="7" fill="rgba(52,211,153,0.25)" />}
-                <circle cx={p.x} cy={p.y} r={isSel ? '4.2' : '3'} fill={isSel ? '#34D399' : '#0B0B0D'} stroke="#34D399" strokeWidth="2" />
-                <text x={p.x} y={vbH - 5} textAnchor="middle" fontSize="9" fontWeight={isSel ? '700' : '500'} fill={isSel ? '#FFFFFF' : '#71717A'}>
+                <circle cx={p.x} cy={p.y} r={isSel ? '4.2' : '3'} fill={isSel ? (isLight ? '#059669' : '#34D399') : (isLight ? '#FFFFFF' : '#0B0B0D')} stroke="#34D399" strokeWidth="2" />
+                <text x={p.x} y={vbH - 5} textAnchor="middle" fontSize="9" fontWeight={isSel ? '700' : '500'} fill={isLight ? (isSel ? '#0F172A' : '#64748B') : (isSel ? '#FFFFFF' : '#71717A')}>
                   {(p.s.date || '').slice(2, 7)}
                 </text>
               </g>
@@ -450,6 +450,7 @@
     const { Icon, SegmentedControl, BottomSheet, useHorizontalSwipe } = window.WealthUI;
     const Store = window.WealthStore;
     const baseCur = state.meta.baseCurrency;
+    const isLight = (state.meta && state.meta.theme) !== 'dark';
     const now = new Date();
     const todayStr = Store.todayISO();
     const bodyScrollRef = useRef(null);
@@ -708,7 +709,7 @@
           }
 
           const pid = tx.poolId || (state.pools[0] && state.pools[0].id) || 'pool_liquid';
-          const pObj = poolLookup(pid) || { id: pid, name: '一般資金池', color: '#9CA3AF' };
+          const pObj = poolLookup(pid) || { id: pid, name: '一般用途', color: '#9CA3AF' };
           if (!poolMap.has(pid)) {
             poolMap.set(pid, { id: pid, name: pObj.name, color: pObj.color || '#9CA3AF', amount: 0, count: 0, txs: [] });
           }
@@ -1167,7 +1168,7 @@
             currency: cur,
             amount: inv.realizedPnl,
             amountBase: rB,
-            badge: isHidden ? '已隱藏歸檔' : (isClosed ? '已清倉' : '部分賣出'),
+            badge: isHidden ? '已隱藏' : (isClosed ? '已清倉' : '部分賣出'),
             badgeCls: isHidden ? 'bg-violet-500/20 text-violet-300' : 'bg-white/10 text-zinc-300'
           });
         }
@@ -1184,7 +1185,7 @@
               currency: cur,
               amount: inv.cumulativeDividends,
               amountBase: dB,
-              badge: isHidden ? '已隱藏歸檔' : '定存/美債息',
+              badge: isHidden ? '已隱藏' : '定存/美債息',
               badgeCls: isHidden ? 'bg-violet-500/20 text-violet-300' : 'bg-amber-500/20 text-amber-300'
             });
           }
@@ -1397,8 +1398,8 @@
                 options={[
                   { value: 'CATEGORY', label: '分類' },
                   { value: 'TREND', label: '趨勢' },
-                  { value: 'COMPARE', label: '環比/同比' },
-                  { value: 'POOLS', label: '資金池' }
+                  { value: 'COMPARE', label: '對比' },
+                  { value: 'POOLS', label: '用途' }
                 ]}
               />
             </>
@@ -1457,52 +1458,31 @@
               {/* SUB-VIEW 1.1: CATEGORY */}
               {cfSubView === 'CATEGORY' && (
                 <>
-                  {/* Compact Vertical-Stacked Summary Card (ZERO Truncation!) */}
-                  <div className="relative rounded-[20px] bg-[#13141A] border border-white/[0.11] p-3.5 space-y-2.5 overflow-hidden shadow-md">
-                    <div
-                      className="absolute inset-0 pointer-events-none"
-                      style={{ background: 'radial-gradient(circle at 88% 10%, rgba(52,211,153,0.16) 0%, rgba(56,189,248,0.06) 48%, transparent 72%)' }}
-                    />
-                    <div className="relative flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] text-zinc-400">
-                          {cfWindow.title} 淨結餘{cfGranularity === 'CUSTOM' ? ` (${cfWindow.days}天)` : ''}
-                        </div>
+                  {/* Ultra-Compact 2-Row Summary Strip (Fits Donut + Top Categories on 1 Screen) */}
+                  <div className="rounded-2xl bg-[#13141A] border border-white/[0.10] px-3.5 py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-baseline gap-2 min-w-0">
+                        <span className="text-[11px] text-zinc-400 shrink-0">淨結餘</span>
                         <FullMoney
                           amount={cashflowData.net}
                           currency={baseCur}
                           showPlus
-                          size="hero"
-                          className={`font-bold tracking-tight block mt-0.5 ${cashflowData.net >= 0 ? 'text-white' : 'text-rose-400'}`}
+                          size="md"
+                          className={`font-bold tracking-tight ${cashflowData.net >= 0 ? 'text-white' : 'text-rose-400'}`}
                         />
                       </div>
-                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums shrink-0 whitespace-nowrap ${cfSavingsBadge.cls}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 whitespace-nowrap ${cfSavingsBadge.cls}`}>
                         {cfSavingsBadge.text}
                       </span>
                     </div>
-
-                    <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
-                      <div className="bg-black/35 rounded-xl px-3 py-2 border border-white/[0.06]">
-                        <div className="flex items-center justify-between gap-1 text-[10.5px] text-zinc-400">
-                          <span>純收入</span>
-                          {cashflowData.incDeltaPct != null && (
-                            <span className={`tabular-nums ${cashflowData.incDeltaPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                              {cashflowData.incDeltaPct >= 0 ? '+' : ''}{cashflowData.incDeltaPct}%
-                            </span>
-                          )}
-                        </div>
-                        <FullMoney amount={cashflowData.inc} currency={baseCur} size="md" className="font-bold text-emerald-400 block mt-1" />
+                    <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-white/[0.06]">
+                      <div className="flex items-baseline justify-between gap-1">
+                        <span className="text-[10.5px] text-zinc-400 shrink-0">收入</span>
+                        <FullMoney amount={cashflowData.inc} currency={baseCur} size="sm" className="font-bold text-emerald-400" />
                       </div>
-                      <div className="bg-black/35 rounded-xl px-3 py-2 border border-white/[0.06]">
-                        <div className="flex items-center justify-between gap-1 text-[10.5px] text-zinc-400">
-                          <span>純支出</span>
-                          {cashflowData.expDeltaPct != null && (
-                            <span className={`tabular-nums ${cashflowData.expDeltaPct <= 0 ? 'text-emerald-400' : 'text-amber-300'}`}>
-                              {cashflowData.expDeltaPct >= 0 ? '+' : ''}{cashflowData.expDeltaPct}%
-                            </span>
-                          )}
-                        </div>
-                        <FullMoney amount={cashflowData.exp} currency={baseCur} size="md" className="font-bold text-white block mt-1" />
+                      <div className="flex items-baseline justify-between gap-1 pl-2 border-l border-white/[0.06]">
+                        <span className="text-[10.5px] text-zinc-400 shrink-0">支出</span>
+                        <FullMoney amount={cashflowData.exp} currency={baseCur} size="sm" className="font-bold text-white" />
                       </div>
                     </div>
                   </div>
@@ -1510,7 +1490,7 @@
                   {/* Donut + Category List */}
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13.5px] font-semibold text-white">分類佔比（點選看明細）</span>
+                      <span className="text-[13.5px] font-semibold text-white">分類佔比</span>
                       <div className="p-0.5 rounded-xl bg-black/60 border border-white/[0.08] flex gap-0.5">
                         {[
                           { v: 'EXPENSE', l: '支出' },
@@ -1543,6 +1523,7 @@
                           onSelect={(cat) => setDetailCat(cat)}
                           baseCurrency={baseCur}
                           centerTitle={cfTypeTab === 'EXPENSE' ? '總支出' : '總收入'}
+                          isLight={isLight}
                         />
 
                         <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
@@ -1592,7 +1573,7 @@
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[14px] font-semibold text-white">{trendData.chartTitle}</span>
-                      <span className="text-[10.5px] text-zinc-500">點選柱體切換月份</span>
+                      
                     </div>
                     <CashflowBarChart
                       series={trendData.series}
@@ -1600,6 +1581,7 @@
                       onSelect={setSelectedBarKey}
                       baseCurrency={baseCur}
                       privacyMode={state.meta.privacyMode}
+                      isLight={isLight}
                     />
                   </div>
 
@@ -1678,8 +1660,8 @@
                   <div className="flex items-center justify-between gap-2">
                     <div className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5">
                       {[
-                        { v: 'MOM', l: '環比（較上期）' },
-                        { v: 'YOY', l: '同比（較去年）' }
+                        { v: 'MOM', l: '按期比較（較上期）' },
+                        { v: 'YOY', l: '按年比較（較去年）' }
                       ].map((m) => (
                         <button
                           key={m.v}
@@ -1764,7 +1746,7 @@
                   {/* Per-Category Dual-Bar Comparison List */}
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-semibold text-white">各類別{compareMode === 'YOY' ? '同比' : '環比'}明細</span>
+                      <span className="text-[13px] font-semibold text-white">各類別{compareMode === 'YOY' ? '按年' : '按期'}比較</span>
                       <button
                         type="button"
                         onClick={() => setCompareSort((s) => (s === 'AMOUNT' ? 'DELTA' : 'AMOUNT'))}
@@ -1853,11 +1835,11 @@
               {cfSubView === 'POOLS' && (
                 <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[13.5px] font-semibold text-white">資金池消費歸屬</span>
-                    <span className="text-[11px] text-zinc-500">點選查看明細</span>
+                    <span className="text-[13.5px] font-semibold text-white">各用途開支分佈</span>
+                    
                   </div>
                   {cashflowData.poolSpending.length === 0 ? (
-                    <div className="py-8 text-center text-[12.5px] text-zinc-500">此區間尚無純支出歸屬紀錄</div>
+                    <div className="py-8 text-center text-[12.5px] text-zinc-500">此區間暫無開支紀錄</div>
                   ) : (
                     <div className="space-y-2.5">
                       {cashflowData.poolSpending.map((p) => (
@@ -1932,8 +1914,8 @@
                 onChange={setNwSubView}
                 options={[
                   { value: 'OVERVIEW', label: '資產負債' },
-                  { value: 'CURRENCY', label: '幣種敞口' },
-                  { value: 'POOLS', label: '銀包資金池' }
+                  { value: 'CURRENCY', label: '外幣分佈' },
+                  { value: 'POOLS', label: '用途分佈' }
                 ]}
               />
 
@@ -1986,7 +1968,7 @@
               {nwSubView === 'CURRENCY' && (
                 <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[13.5px] font-semibold text-white">多幣種資產敞口</span>
+                    <span className="text-[13.5px] font-semibold text-white">外幣分佈</span>
                     <span className="text-[11px] text-zinc-500">含活期、定期與持倉</span>
                   </div>
                   {balanceSheet.currencies.length === 0 ? (
@@ -2025,8 +2007,8 @@
               {nwSubView === 'POOLS' && (
                 <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[13.5px] font-semibold text-white">銀包資金池現存分佈</span>
-                    <span className="text-[11px] text-zinc-500">已計入戶口切分額</span>
+                    <span className="text-[13.5px] font-semibold text-white">銀包用途分佈</span>
+                    <span className="text-[11px] text-zinc-500">已計入預留款項</span>
                   </div>
                   <div className="space-y-3">
                     {balanceSheet.walletPools.map((p) => (
@@ -2090,41 +2072,33 @@
                     )}
                     {investPerf.hiddenCounted > 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-[9.5px] font-semibold text-violet-200">
-                        含 {investPerf.hiddenCounted} 筆隱藏歸檔
+                        含 {investPerf.hiddenCounted} 筆已隱藏
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* 2x2 Grid -> Every Full Amount Displayed Cleanly */}
+                {/* Compact 2-Column Split (Single-Screen Friendly, Zero Truncation) */}
                 <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
                   <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10.5px] text-zinc-400">未實現資本利得</div>
+                    <div className="text-[10.5px] text-zinc-400">帳面未實現損益</div>
                     <FullMoney
                       amount={investPerf.unrealizedBase}
                       currency={baseCur}
                       showPlus
                       size="md"
-                      className={`font-bold block mt-1 ${investPerf.unrealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                      className={`font-bold block mt-0.5 ${investPerf.unrealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
                     />
                   </div>
                   <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10.5px] text-zinc-400">已實現買賣損益</div>
+                    <div className="text-[10.5px] text-zinc-400">已實現及累計收息</div>
                     <FullMoney
-                      amount={investPerf.realizedCapBase}
+                      amount={investPerf.realizedTotalBase}
                       currency={baseCur}
                       showPlus
                       size="md"
-                      className={`font-bold block mt-1 ${investPerf.realizedCapBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                      className={`font-bold block mt-0.5 ${investPerf.realizedTotalBase >= 0 ? 'text-amber-300' : 'text-rose-400'}`}
                     />
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10.5px] text-zinc-400">累計已收息 / 股息</div>
-                    <FullMoney amount={investPerf.dividendIntBase} currency={baseCur} showPlus size="md" className="font-bold text-amber-300 block mt-1" />
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10.5px] text-zinc-400">活躍投入總本金</div>
-                    <FullMoney amount={investPerf.activeCostBase} currency={baseCur} size="md" className="font-bold text-zinc-200 block mt-1" />
                   </div>
                 </div>
               </div>
@@ -2179,7 +2153,7 @@
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
                       <span className="text-zinc-400">定存／美債加權年化 (APR)</span>
                       <span className="font-bold text-amber-300 tabular-nums">
-                        {investPerf.weightedApr > 0 ? `${investPerf.weightedApr}%` : '尚無固定收益部位'}
+                        {investPerf.weightedApr > 0 ? `${investPerf.weightedApr}%` : '暫無定存或債券'}
                       </span>
                     </div>
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
@@ -2200,7 +2174,7 @@
                       </span>
                     </div>
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
-                      <span className="text-zinc-400">累計手續費／稅費拖累</span>
+                      <span className="text-zinc-400">累計手續費佔比</span>
                       <span className="flex items-center gap-1.5 shrink-0">
                         <FullMoney amount={-investPerf.totalFeesBase} currency={baseCur} size="sm" className="font-semibold text-zinc-200" />
                         {investPerf.feeDragPct > 0 && (
@@ -2209,36 +2183,6 @@
                       </span>
                     </div>
                   </div>
-
-                  {/* Top Holdings Concentration Risk Analysis */}
-                  {investPerf.topHoldings.length > 0 && (
-                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-white">持倉集中度（前 3 佔 {investPerf.top3Weight}%）</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${investPerf.concentrationStatus.cls}`}>
-                          {investPerf.concentrationStatus.label}
-                        </span>
-                      </div>
-                      <div className="space-y-2">
-                        {investPerf.topHoldings.map((h, i) => (
-                          <div key={h.id} className="space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums">
-                              <span className="text-zinc-200 font-medium truncate">
-                                {i + 1}. {h.label}
-                              </span>
-                              <span className="flex items-center gap-1.5 shrink-0">
-                                <FullMoney amount={h.valBase} currency={baseCur} size="sm" className="text-zinc-300" />
-                                <span className="text-white font-bold">{h.weightPct}%</span>
-                              </span>
-                            </div>
-                            <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
-                              <div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(2, h.weightPct)}%` }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -2267,10 +2211,10 @@
                   {(state.wealthSnapshots || []).length >= 2 && (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[13.5px] font-semibold text-white">結單歸檔市值走勢</span>
-                        <span className="text-[11px] text-zinc-500">{state.wealthSnapshots.length} 期歸檔</span>
+                        <span className="text-[13.5px] font-semibold text-white">歷史結單市值走勢</span>
+                        <span className="text-[11px] text-zinc-500">{state.wealthSnapshots.length} 期紀錄</span>
                       </div>
-                      <SnapshotTrendChart snapshots={state.wealthSnapshots} baseCurrency={baseCur} />
+                      <SnapshotTrendChart snapshots={state.wealthSnapshots} baseCurrency={baseCur} isLight={isLight} />
                     </div>
                   )}
 
@@ -2314,6 +2258,36 @@
                             </div>
                           </div>
                         )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Top Holdings Concentration Risk Analysis */}
+                  {investPerf.topHoldings.length > 0 && (
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-white">持倉集中度（前 3 佔 {investPerf.top3Weight}%）</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${investPerf.concentrationStatus.cls}`}>
+                          {investPerf.concentrationStatus.label}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {investPerf.topHoldings.map((h, i) => (
+                          <div key={h.id} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums">
+                              <span className="text-zinc-200 font-medium truncate">
+                                {i + 1}. {h.label}
+                              </span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                <FullMoney amount={h.valBase} currency={baseCur} size="sm" className="text-zinc-300" />
+                                <span className="text-white font-bold">{h.weightPct}%</span>
+                              </span>
+                            </div>
+                            <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                              <div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(2, h.weightPct)}%` }} />
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -2544,7 +2518,7 @@
         {/* ================= SHEET C: CATEGORY MoM/YoY SUB-CATEGORY COMPARE ================= */}
         <BottomSheet
           open={Boolean(detailCompareCat)}
-          title={detailCompareCat ? `${detailCompareCat.name} · ${compareMode === 'YOY' ? '同比' : '環比'}對比` : '分類對比'}
+          title={detailCompareCat ? `${detailCompareCat.name} · ${compareMode === 'YOY' ? '按年' : '按期'}比較` : '分類對比'}
           subtitle={detailCompareCat ? `${cfWindow.title} vs ${cashflowData.compare.title}` : ''}
           onClose={() => setDetailCompareCat(null)}
         >
@@ -2596,7 +2570,7 @@
         {/* ================= SHEET D: POOL SPENDING DRILL-DOWN DETAIL ================= */}
         <BottomSheet
           open={Boolean(detailPool)}
-          title={detailPool ? `${detailPool.name} · ${cfWindow.title}` : '資金池消費'}
+          title={detailPool ? `${detailPool.name} · ${cfWindow.title}` : '用途開支明細'}
           subtitle={detailPool ? `共 ${detailPool.count} 筆 · ${Store.formatMoney(detailPool.amount, baseCur)} (${detailPool.pct}%)` : ''}
           onClose={() => setDetailPool(null)}
         >

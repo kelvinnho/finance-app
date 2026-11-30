@@ -1,14 +1,39 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Wealth" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#F2F4F8" />
+  <!-- Wealth PWA Stage 5 r2 -->
   <title>Wealth · 個人財務管理</title>
   <link rel="manifest" href="./manifest.json" />
+  <script>
+    (function initThemeEarly() {
+      var mode = 'light';
+      try {
+        var savedTheme = localStorage.getItem('wealth_theme_mode_v1');
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          mode = savedTheme;
+        } else {
+          var raw = localStorage.getItem('wealth_pwa_state_v19');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.meta && (parsed.meta.theme === 'dark' || parsed.meta.theme === 'light')) {
+              mode = parsed.meta.theme;
+            }
+          }
+        }
+      } catch (e) {}
+      document.documentElement.setAttribute('data-theme', mode);
+      var metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', mode === 'dark' ? '#000000' : '#F2F4F8');
+      var metaBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+      if (metaBar) metaBar.setAttribute('content', mode === 'dark' ? 'black-translucent' : 'default');
+    })();
+  </script>
   <script>
     (function syncViewportHeight() {
       function update() {
@@ -70,13 +95,14 @@
       height: var(--app-height, 100dvh);
       background-color: #000000;
       color: #F5F5F7;
+      color-scheme: dark;
       overflow: hidden;
       overscroll-behavior: none;
       -webkit-tap-highlight-color: transparent;
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang TC", "Helvetica Neue", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang HK", "PingFang TC", "Helvetica Neue", sans-serif;
     }
     #root {
       width: 100%;
@@ -139,13 +165,220 @@
     .anim-fade-in {
       animation: fadeIn 0.18s ease-out forwards;
     }
+
+    /* ===================================================================== */
+    /* STYLE B: CRISP LIGHT THEME ENGINE (Preserves Physical Metallic Cards) */
+    /* ===================================================================== */
+    html[data-theme="light"],
+    html[data-theme="light"] body,
+    html[data-theme="light"] #root {
+      background-color: #F2F4F8 !important;
+      color: #111827 !important;
+      color-scheme: light;
+    }
+
+    /* Page canvas & frozen shields */
+    html[data-theme="light"] .bg-black:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #F2F4F8 !important;
+    }
+
+    /* Translucent Bottom Navigation Bar */
+    html[data-theme="light"] .bg-\[\#0B0B0D\]\/95 {
+      background-color: rgba(255, 255, 255, 0.94) !important;
+      box-shadow: 0 -2px 14px rgba(15, 23, 42, 0.06);
+    }
+
+    /* Modal / Sheet / Popover Backdrops */
+    html[data-theme="light"] [data-backdrop="true"] {
+      background-color: rgba(15, 23, 42, 0.42) !important;
+    }
+
+    /* Primary Elevated Cards, Sheets, Popovers & Modals */
+    html[data-theme="light"] :is(
+      .bg-\[\#111114\],
+      .bg-\[\#111116\],
+      .bg-\[\#121215\],
+      .bg-\[\#13141A\],
+      .bg-\[\#141417\],
+      .bg-\[\#16161A\],
+      .bg-\[\#17171D\],
+      .bg-\[\#18181C\]\/95,
+      .bg-\[\#18181F\],
+      .bg-\[\#191920\]
+    ):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #FFFFFF !important;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04) !important;
+    }
+
+    /* Inset Panels, Inputs, Secondary Tiles & Keypad Keys */
+    html[data-theme="light"] :is(
+      .bg-black\/60,
+      .bg-black\/50,
+      .bg-black\/45,
+      .bg-black\/40,
+      .bg-black\/35,
+      .bg-black\/30,
+      .bg-\[\#1A1A1F\],
+      .bg-\[\#1C1C22\],
+      .bg-\[\#1D1D24\],
+      .bg-\[\#26262C\],
+      .bg-\[\#2C2D38\]
+    ):not([data-backdrop="true"]):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #F3F5F9 !important;
+      box-shadow: none !important;
+    }
+
+    /* Subtle Hover/Translucent Surface Tints */
+    html[data-theme="light"] :is(
+      .bg-white\/\[0\.03\],
+      .bg-white\/\[0\.04\],
+      .bg-white\/\[0\.05\],
+      .bg-white\/\[0\.06\],
+      .bg-white\/\[0\.07\],
+      .bg-white\/\[0\.08\]
+    ):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: rgba(15, 23, 42, 0.045) !important;
+    }
+    html[data-theme="light"] :is(.bg-white\/10, .bg-white\/15, .bg-white\/20):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: rgba(15, 23, 42, 0.08) !important;
+    }
+
+    /* Native iOS-Style SegmentedControl in Crisp Light */
+    html[data-theme="light"] [data-segmented="true"] {
+      background-color: #E4E8F0 !important;
+      border-color: rgba(15, 23, 42, 0.06) !important;
+      box-shadow: none !important;
+    }
+    html[data-theme="light"] [data-segmented="true"] [data-seg-active="true"] {
+      background-color: #FFFFFF !important;
+      color: #111827 !important;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12) !important;
+    }
+
+    /* High-Contrast Primary Buttons, Active Pills & Centered + FAB */
+    html[data-theme="light"] .bg-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #111827 !important;
+      color: #FFFFFF !important;
+    }
+    html[data-theme="light"] .bg-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) :is(.text-black, .text-zinc-600, .text-zinc-500, span, div, svg) {
+      color: #FFFFFF !important;
+    }
+    html[data-theme="light"] .bg-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) .text-zinc-600 {
+      color: rgba(255, 255, 255, 0.72) !important;
+    }
+
+    /* Crisp Hairline Borders & Dividers */
+    html[data-theme="light"] :is(
+      .border-white\/\[0\.05\],
+      .border-white\/\[0\.06\],
+      .border-white\/\[0\.07\],
+      .border-white\/\[0\.08\],
+      .border-white\/\[0\.09\],
+      .border-white\/\[0\.1\],
+      .border-white\/\[0\.11\],
+      .border-white\/10
+    ):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      border-color: rgba(15, 23, 42, 0.08) !important;
+    }
+    html[data-theme="light"] :is(
+      .border-white\/\[0\.12\],
+      .border-white\/15,
+      .border-white\/20,
+      .border-white\/40
+    ):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      border-color: rgba(15, 23, 42, 0.14) !important;
+    }
+    html[data-theme="light"] .border-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      border-color: #111827 !important;
+    }
+    html[data-theme="light"] :is(.divide-white\/\[0\.06\], .divide-white\/\[0\.08\]) > :not([hidden]) ~ :not([hidden]) {
+      border-color: rgba(15, 23, 42, 0.08) !important;
+    }
+
+    /* Typography Hierarchy (Deep Charcoal Ink -> Slate) */
+    html[data-theme="light"] .text-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *):not(.bg-rose-500):not(.bg-emerald-500) {
+      color: #111827 !important;
+    }
+    html[data-theme="light"] .text-zinc-100:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) { color: #1E293B !important; }
+    html[data-theme="light"] .text-zinc-200:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) { color: #334155 !important; }
+    html[data-theme="light"] .text-zinc-300:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) { color: #475569 !important; }
+    html[data-theme="light"] .text-zinc-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) { color: #64748B !important; }
+    html[data-theme="light"] .text-zinc-500:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) { color: #64748B !important; }
+    html[data-theme="light"] .text-zinc-600:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) { color: #94A3B8 !important; }
+
+    /* High-Contrast Semantic Accent Text in Light Mode */
+    html[data-theme="light"] :is(.text-emerald-400, .text-emerald-300, .text-emerald-200):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      color: #059669 !important;
+    }
+    html[data-theme="light"] :is(.text-rose-400, .text-rose-300, .text-rose-200, .text-rose-100):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      color: #DC2626 !important;
+    }
+    html[data-theme="light"] :is(.text-amber-400, .text-amber-300, .text-amber-200, .text-amber-200\/90, .text-amber-300\/85):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      color: #B45309 !important;
+    }
+    html[data-theme="light"] :is(.text-sky-400, .text-sky-300, .text-sky-200, .text-sky-200\/90, .text-sky-100):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      color: #0284C7 !important;
+    }
+    html[data-theme="light"] :is(.text-violet-300, .text-violet-200):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      color: #7C3AED !important;
+    }
+
+    /* Crisp Solid Accent CTA Buttons in Light Mode */
+    html[data-theme="light"] .bg-emerald-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #059669 !important;
+      color: #FFFFFF !important;
+    }
+    html[data-theme="light"] .bg-sky-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #0284C7 !important;
+      color: #FFFFFF !important;
+    }
+    html[data-theme="light"] .bg-amber-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #F59E0B !important;
+      color: #111827 !important;
+    }
+    html[data-theme="light"] .bg-rose-500:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #DC2626 !important;
+      color: #FFFFFF !important;
+    }
+
+    /* Soft Pastel Tinted Badges & Alert Boxes in Light Mode */
+    html[data-theme="light"] :is(.bg-emerald-500\/10, .bg-emerald-500\/15, .bg-emerald-500\/20):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: rgba(5, 150, 105, 0.11) !important;
+    }
+    html[data-theme="light"] :is(.bg-amber-500\/10, .bg-amber-500\/15, .bg-amber-500\/20, .bg-amber-400\/15):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: rgba(217, 119, 6, 0.12) !important;
+    }
+    html[data-theme="light"] :is(.bg-rose-500\/10, .bg-rose-500\/15, .bg-rose-500\/20):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: rgba(220, 38, 38, 0.10) !important;
+    }
+    html[data-theme="light"] :is(.bg-sky-500\/10, .bg-sky-500\/15, .bg-sky-500\/20, .bg-sky-400\/20):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: rgba(2, 132, 199, 0.11) !important;
+    }
+    html[data-theme="light"] .bg-violet-500\/20:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: rgba(124, 58, 237, 0.11) !important;
+    }
+
+    /* Input Placeholders & Native Selects in Light Mode */
+    html[data-theme="light"] input::placeholder,
+    html[data-theme="light"] textarea::placeholder {
+      color: #94A3B8 !important;
+    }
+    html[data-theme="light"] select option {
+      background-color: #FFFFFF;
+      color: #111827;
+    }
+
+    /* Soften Metallic Card Shadows in Light Mode */
+    html[data-theme="light"] [data-card-surface="dark"] {
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08) !important;
+    }
   </style>
 </head>
 <body>
   <div id="root">
-    <div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#8E8E93;font-size:13px;letter-spacing:0.04em;">
-      <div style="width:28px;height:28px;border:2px solid rgba(255,255,255,0.12);border-top-color:#ffffff;border-radius:50%;animation:spin 0.8s linear infinite;margin-bottom:12px;"></div>
-      <div>正在啟動財務工作台…</div>
+    <div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#64748B;font-size:13px;letter-spacing:0.04em;">
+      <div style="width:28px;height:28px;border:2px solid rgba(100,116,139,0.22);border-top-color:#0F172A;border-radius:50%;animation:spin 0.8s linear infinite;margin-bottom:12px;"></div>
+      <div>正在載入個人財務管理…</div>
     </div>
     <style>@keyframes spin { to { transform: rotate(360deg); } }</style>
   </div>
@@ -155,23 +388,23 @@
   <script crossorigin src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 
-  <!-- Core Store (Plain JS, Zero Babel Overhead) -->
-  <script src="./js/store.js?v=2.1-stage5-r1"></script>
-  <script src="./js/cloud.js?v=2.1-stage5-r1"></script>
+  <!-- Core Store & Cloud Engine (Plain JS, Zero Babel Overhead) -->
+  <script src="./js/store.js?v=2.1-stage5-r2"></script>
+  <script src="./js/cloud.js?v=2.1-stage5-r2"></script>
 
   <!-- UI Primitives & Feature Modules -->
-  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.1-stage5-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.1-stage5-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.1-stage5-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.1-stage5-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.1-stage5-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.1-stage5-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.1-stage5-r1"></script>
+  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.1-stage5-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.1-stage5-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.1-stage5-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.1-stage5-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.1-stage5-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.1-stage5-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.1-stage5-r2"></script>
 
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=2.1-stage5-r1').catch(function() {});
+        navigator.serviceWorker.register('./sw.js?v=2.1-stage5-r2').catch(function() {});
       });
     }
   </script>

@@ -436,7 +436,7 @@
 
     const handleCreateInvestment = () => {
       if (!newInv.name.trim()) {
-        showToast('請輸入部位名稱');
+        showToast('請輸入項目名稱');
         return;
       }
       const pri = Number(newInv.principal || 0);
@@ -504,7 +504,7 @@
         note: editDraft.note
       });
       setFlipped(false);
-      showToast('部位設定已更新');
+      showToast('項目設定已更新');
     };
 
     const openDeleteDialog = (inv) => {
@@ -532,7 +532,7 @@
       if (res && res.refunded) {
         showToast(`已刪除並退回本金 ${Store.formatMoney(res.refundAmount, res.currency)}`);
       } else {
-        showToast('已刪除部位紀錄');
+        showToast('已刪除項目紀錄');
       }
     };
 
@@ -678,7 +678,7 @@
         });
         setCashEventOpen(false);
         if (cashDraft.fullClose) setFocusedInvId(null);
-        showToast(cashDraft.fullClose ? '已全額賣出回款並歸檔' : `已賣出回款 ${Store.formatMoney(amt, focusedInv.currency)}`);
+        showToast(cashDraft.fullClose ? '已全額賣出並結清' : `已賣出回款 ${Store.formatMoney(amt, focusedInv.currency)}`);
       }
     };
 
@@ -869,7 +869,7 @@
                   </div>
                 </div>
                 <div className="min-w-0 text-right">
-                  <div className="text-[11px] text-zinc-500">持倉盈虧 / 預估息</div>
+                  <div className="text-[11px] text-zinc-500">帳面盈虧 / 預計利息</div>
                   <div className="text-[14.5px] font-semibold tabular-nums mt-0.5 whitespace-nowrap">
                     <span className={portfolio.combinedPnlBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                       {Store.formatMoney(portfolio.combinedPnlBase, state.meta.baseCurrency, { showPlus: true })}
@@ -903,7 +903,7 @@
                         {m.isMatured ? `已到期 · ${inv.name}` : `即將到期 · ${inv.name}`}
                       </div>
                       <div className="text-[11px] text-zinc-300 tabular-nums mt-0.5">
-                        {m.isMatured ? '點此結清本息或續存' : `${m.remainingDays} 天後 (${inv.maturityDate}) 到期 · 預估本息 ${Store.formatMoney(m.maturityTotal, inv.currency)}`}
+                        {m.isMatured ? '點此結清本息或續存' : `${m.remainingDays} 天後 (${inv.maturityDate}) 到期 · 預計本息 ${Store.formatMoney(m.maturityTotal, inv.currency)}`}
                       </div>
                     </div>
                     <span className={`px-2.5 py-1 rounded-xl text-[11.5px] font-bold shrink-0 whitespace-nowrap ${
@@ -962,7 +962,7 @@
             {/* Active Holdings List */}
             {filteredActive.length === 0 ? (
               <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-8 text-center text-[13px] text-zinc-500">
-                此分類尚無持倉部位，點擊下方按鈕新增或匯入結單 JSON。
+                此分類尚無持倉項目，點擊下方按鈕新增或匯入結單 JSON。
               </div>
             ) : (
               <div className="space-y-3">
@@ -980,6 +980,7 @@
                       key={inv.id}
                       type="button"
                       onClick={() => setFocusedInvId(inv.id)}
+                      data-card-surface="dark"
                       style={{ background: theme.bg }}
                       className="relative block w-full rounded-[22px] border border-white/15 p-4 text-left shadow-lg overflow-hidden active:scale-[0.985] transition space-y-3"
                     >
@@ -1042,7 +1043,7 @@
                           <div className="text-[11px] mt-0.5 tabular-nums whitespace-nowrap">
                             {m.isFD ? (
                               <span className="text-amber-200 font-medium">
-                                預估息 {Store.formatMoney(m.expectedInterest, inv.currency, { showPlus: true })}
+                                預計利息 {Store.formatMoney(m.expectedInterest, inv.currency, { showPlus: true })}
                               </span>
                             ) : (
                               <span className={m.pnl >= 0 ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold'}>
@@ -1086,7 +1087,7 @@
               onClick={() => openAddSheet()}
               className="w-full py-3.5 rounded-2xl border border-dashed border-white/20 bg-white/[0.02] text-[13.5px] font-medium text-zinc-300 flex items-center justify-center gap-1.5 active:bg-white/[0.06]"
             >
-              <Icon name="plus" size={16} /> 新增定期存款 / 投資部位
+              <Icon name="plus" size={16} /> 新增定存 / 投資項目
             </button>
 
             {/* Collapsible Closed / Matured Archive (Hideable Without Affecting Stats) */}
@@ -1098,7 +1099,7 @@
                   className="w-full px-4 py-3 flex items-center justify-between text-[12.5px] text-zinc-400 active:bg-white/[0.04]"
                 >
                   <span>
-                    已結清 / 到期歸檔 ({visibleClosedInvestments.length})
+                    已結清紀錄 ({visibleClosedInvestments.length})
                     {hiddenClosedInvestments.length > 0 && (
                       <span className="text-zinc-500 ml-1">· 已隱藏 {hiddenClosedInvestments.length}</span>
                     )}
@@ -1109,7 +1110,7 @@
                   <div className="border-t border-white/[0.06]">
                     {visibleClosedInvestments.length === 0 ? (
                       <div className="px-4 py-4 text-[12px] text-zinc-500 text-center">
-                        目前所有已結清項目皆已封存隱藏（仍完整計入「報表」投資統計）。
+                        目前所有已結清項目皆已封存隱藏。
                       </div>
                     ) : (
                       <div className="divide-y divide-white/[0.06]">
@@ -1129,10 +1130,10 @@
                                 </span>
                                 <button
                                   type="button"
-                                  title="隱藏（不影響統計）"
+                                  title="隱藏"
                                   onClick={() => {
                                     Store.setInvestmentArchiveHidden(inv.id, true);
-                                    showToast(`已隱藏「${inv.name}」（仍計入報表統計）`);
+                                    showToast(`已隱藏「${inv.name}」`);
                                   }}
                                   className="p-1.5 rounded-lg bg-white/[0.06] text-zinc-300 active:bg-white/15"
                                 >
@@ -1238,13 +1239,14 @@
                   }}
                   className="px-3 py-1.5 rounded-full bg-[#1C1C22] border border-white/10 text-[12px] font-medium text-zinc-200 active:bg-white/15"
                 >
-                  {flipped ? '取消並返回正面' : '編輯設定'}
+                  {flipped ? '返回' : '編輯設定'}
                 </button>
               </div>
 
               {!flipped ? (
                 <div
-                  className="rounded-[24px] p-5 border border-white/20 shadow-[0_18px_40px_rgba(0,0,0,0.65)] relative overflow-hidden space-y-4"
+                  className="rounded-[22px] p-4 border border-white/20 shadow-[0_18px_40px_rgba(0,0,0,0.65)] relative overflow-hidden space-y-3"
+                  data-card-surface="dark"
                   style={{ background: theme.bg }}
                 >
                   <WealthCardAura theme={theme} />
@@ -1300,7 +1302,7 @@
 
                     {m.isTerm && (
                       <div className="text-right shrink-0 pb-0.5">
-                        <div className="text-[10.5px] text-white/60">{m.isTBill ? '到期面值' : '預估本息'}</div>
+                        <div className="text-[10.5px] text-white/60">{m.isTBill ? '到期面值' : '預計本息'}</div>
                         <div className="text-[14.5px] font-bold text-amber-200 tabular-nums whitespace-nowrap">
                           {Store.formatMoney(m.maturityTotal, focusedInv.currency)}
                         </div>
@@ -1320,7 +1322,7 @@
                           </div>
                         </div>
                         <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
-                          <div className="text-[10.5px] text-white/65">到期預估收益</div>
+                          <div className="text-[10.5px] text-white/65">預計到期收益</div>
                           <div className="text-[15px] font-bold text-emerald-300 tabular-nums mt-0.5">
                             {Store.formatMoney(m.expectedInterest, focusedInv.currency, { showPlus: true })}
                           </div>
@@ -1368,11 +1370,11 @@
               ) : (
                 /* Card Back: Edit Settings + Safe Delete Trigger */
                 <div className="rounded-[24px] p-4 bg-[#191920] border border-white/15 shadow-2xl space-y-3.5">
-                  <div className="text-[15px] font-semibold text-white">編輯部位設定</div>
+                  <div className="text-[15px] font-semibold text-white">編輯項目設定</div>
 
                   <div className="grid grid-cols-12 gap-2.5">
                     <div className="col-span-8">
-                      <label className="text-[11px] text-zinc-400 block mb-1">部位名稱</label>
+                      <label className="text-[11px] text-zinc-400 block mb-1">項目名稱</label>
                       <input
                         type="text"
                         value={editDraft.name}
@@ -1381,7 +1383,7 @@
                       />
                     </div>
                     <div className="col-span-4">
-                      <label className="text-[11px] text-zinc-400 block mb-1">代號（選填）</label>
+                      <label className="text-[11px] text-zinc-400 block mb-1">代號</label>
                       <input
                         type="text"
                         placeholder="VOO"
@@ -1488,7 +1490,7 @@
 
                   {editDraft.type === 'STOCK_ETF' && (
                     <div>
-                      <label className="text-[11px] text-zinc-400 block mb-1">持有股數（選填）</label>
+                      <label className="text-[11px] text-zinc-400 block mb-1">持有股數</label>
                       <NumericInput
                         size="sm"
                         value={editDraft.shares}
@@ -1533,9 +1535,14 @@
                       type="text"
                       value={editDraft.note}
                       onChange={(e) => setEditDraft((p) => Object.assign({}, p, { note: e.target.value }))}
-                      placeholder="選填備註"
+                      placeholder="備註"
                       className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
                     />
+                  </div>
+
+                  <div className="px-3 py-2 rounded-xl bg-black/40 border border-white/[0.06] text-[11px] text-zinc-400 flex items-center justify-between gap-2 tabular-nums">
+                    <span>{focusedInv.entryMode === 'NEW_OPEN' ? '活期扣款開立' : '既有項目登記'}</span>
+                    <span>更新 {focusedInv.lastUpdated || '-'}</span>
                   </div>
 
                   <div className="flex gap-2 pt-1">
@@ -1665,60 +1672,40 @@
                     </div>
                   )}
 
-                  {/* Metadata Summary Card */}
-                  <div className="rounded-2xl bg-[#111116] border border-white/[0.08] p-3.5 space-y-2 text-[12.5px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-500">建檔方式</span>
-                      <span className="text-zinc-300">
-                        {focusedInv.entryMode === 'NEW_OPEN' ? '由活期帳戶扣款開立' : '既有持倉 / 結單登記'}
-                      </span>
+                  {/* Compact Cumulative Stats (Only Shown When Present — Keeps Front Single-Screen) */}
+                  {((focusedInv.cumulativeDividends || 0) > 0 || (focusedInv.realizedPnl || 0) !== 0 || (focusedInv.cumulativeFees || 0) > 0 || focusedInv.note) && (
+                    <div className="rounded-2xl bg-[#111116] border border-white/[0.08] px-3.5 py-2.5 space-y-1.5 text-[12px]">
+                      {(focusedInv.cumulativeDividends || 0) > 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">累計已收息 / 股息</span>
+                          <span className="text-emerald-300 font-semibold tabular-nums">
+                            {Store.formatMoney(focusedInv.cumulativeDividends, focusedInv.currency, { showPlus: true })}
+                          </span>
+                        </div>
+                      )}
+                      {(focusedInv.realizedPnl || 0) !== 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">累計已實現收益</span>
+                          <span className={`font-semibold tabular-nums ${focusedInv.realizedPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                            {Store.formatMoney(focusedInv.realizedPnl, focusedInv.currency, { showPlus: true })}
+                          </span>
+                        </div>
+                      )}
+                      {(focusedInv.cumulativeFees || 0) > 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">累計手續費 / 稅費</span>
+                          <span className="text-zinc-300 tabular-nums">
+                            -{Store.formatMoney(focusedInv.cumulativeFees, focusedInv.currency)}
+                          </span>
+                        </div>
+                      )}
+                      {focusedInv.note && (
+                        <div className="pt-1 border-t border-white/[0.06] text-zinc-400 text-[11.5px] leading-relaxed break-words">
+                          {focusedInv.note}
+                        </div>
+                      )}
                     </div>
-                    {focusedInv.startDate && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">{m.isTerm ? '起息日' : '建倉日'}</span>
-                        <span className="text-zinc-200 tabular-nums">{focusedInv.startDate}</span>
-                      </div>
-                    )}
-                    {m.isTerm && focusedInv.maturityDate && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">到期日 / 總天期</span>
-                        <span className="text-zinc-200 tabular-nums">{focusedInv.maturityDate}（{m.totalDays} 天）</span>
-                      </div>
-                    )}
-                    {(focusedInv.cumulativeDividends || 0) > 0 && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">累計已收息 / 股息</span>
-                        <span className="text-emerald-300 font-semibold tabular-nums">
-                          {Store.formatMoney(focusedInv.cumulativeDividends, focusedInv.currency, { showPlus: true })}
-                        </span>
-                      </div>
-                    )}
-                    {(focusedInv.realizedPnl || 0) !== 0 && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">累計已實現收益</span>
-                        <span className={`font-semibold tabular-nums ${focusedInv.realizedPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                          {Store.formatMoney(focusedInv.realizedPnl, focusedInv.currency, { showPlus: true })}
-                        </span>
-                      </div>
-                    )}
-                    {(focusedInv.cumulativeFees || 0) > 0 && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">累計手續費 / 稅費</span>
-                        <span className="text-zinc-300 tabular-nums">
-                          -{Store.formatMoney(focusedInv.cumulativeFees, focusedInv.currency)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-500">最後更新</span>
-                      <span className="text-zinc-400 tabular-nums">{focusedInv.lastUpdated || '-'}</span>
-                    </div>
-                    {focusedInv.note && (
-                      <div className="pt-2 border-t border-white/[0.06] text-zinc-300 text-[12px] leading-relaxed break-words">
-                        {focusedInv.note}
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1728,7 +1715,7 @@
         {/* ================= SHEET 1: ADD NEW INVESTMENT (HARD GUARD + EXISTING MODE) ================= */}
         <BottomSheet
           open={addOpen}
-          title="新增定期存款 / 投資部位"
+          title="新增定存 / 投資項目"
           onClose={() => setAddOpen(false)}
           footer={
             <button
@@ -1742,8 +1729,8 @@
               }`}
             >
               {entryMode === 'NEW_OPEN'
-                ? (addBalanceCheck.ok ? '確認扣款並開立部位' : '帳戶餘額不足，無法扣款開立')
-                : '確認補錄既有持倉（不扣活期）'}
+                ? (addBalanceCheck.ok ? '確認開立項目' : '帳戶餘額不足，無法扣款開立')
+                : '確認補錄持倉'}
             </button>
           }
         >
@@ -1754,14 +1741,14 @@
                 value={entryMode}
                 onChange={setEntryMode}
                 options={[
-                  { value: 'NEW_OPEN', label: '新開立（由帳戶扣款）' },
-                  { value: 'EXISTING', label: '補錄既有持倉（不扣款）' }
+                  { value: 'NEW_OPEN', label: '新開立（扣款）' },
+                  { value: 'EXISTING', label: '補錄既有持倉' }
                 ]}
               />
               <div className="text-[11px] text-zinc-400 px-1">
                 {entryMode === 'NEW_OPEN'
-                  ? '從選定銀行／券商戶扣除對應資金（嚴格檢核餘額，不計入日常支出明細）。'
-                  : '專為首次建檔登記「早已開立的定期或既有股票」，不會扣除活期餘額。'}
+                  ? '從選定銀行／券商戶扣除對應資金。'
+                  : '登記已持有的定期存款或股票，不會扣除活期餘額。'}
               </div>
             </div>
 
@@ -1794,7 +1781,7 @@
 
             <div className="grid grid-cols-12 gap-2.5">
               <div className={newInv.type === 'FIXED_DEPOSIT' ? 'col-span-12' : 'col-span-8'}>
-                <label className="text-[12px] text-zinc-400 block mb-1">部位名稱</label>
+                <label className="text-[12px] text-zinc-400 block mb-1">項目名稱</label>
                 <input
                   type="text"
                   placeholder={newInv.type === 'FIXED_DEPOSIT' ? '例如：6個月高息定期' : newInv.type === 'TBILL' ? '例如：6個月美國國債' : '例如：VANGUARD S&P 500 ETF'}
@@ -1861,7 +1848,7 @@
                   size="sm"
                   value={newInv.fee}
                   currency={newInv.currency}
-                  label="輸入手續費／佣金（計入成本並由交割戶扣除）"
+                  label="手續費 / 佣金"
                   quickAdds={[0.35, 1, 2, 5]}
                   onChange={(val) => setNewInv((p) => Object.assign({}, p, { fee: val }))}
                 />
@@ -1875,7 +1862,7 @@
                 : 'bg-black/45 border-white/[0.08]'
             }`}>
               <label className="text-[12px] text-zinc-300 font-medium block">
-                {entryMode === 'NEW_OPEN' ? '扣款銀行 / 券商現金戶（必填）' : '關聯銀行 / 券商戶口（選填）'}
+                {entryMode === 'NEW_OPEN' ? '扣款銀行 / 券商現金戶（必填）' : '關聯銀行 / 券商戶口'}
               </label>
               <select
                 value={newInv.linkedKey}
@@ -1962,7 +1949,7 @@
                   />
                 </div>
                 <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1">持有股數（選填）</label>
+                  <label className="text-[12px] text-zinc-400 block mb-1">持有股數</label>
                   <NumericInput
                     size="sm"
                     value={newInv.shares}
@@ -2009,14 +1996,14 @@
                     存期 {newInvPreview.totalDays} 天 · 預估年化 {newInvPreview.impliedApr}%
                   </span>
                   <span className="font-bold text-amber-200">
-                    預估息 {Store.formatMoney(newInvPreview.expectedInterest, newInv.currency, { showPlus: true })}
+                    預計利息 {Store.formatMoney(newInvPreview.expectedInterest, newInv.currency, { showPlus: true })}
                   </span>
                 </div>
               </>
             )}
 
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1">備註（選填）</label>
+              <label className="text-[12px] text-zinc-400 block mb-1">備註</label>
               <input
                 type="text"
                 placeholder="例如：新資金優惠利率、IBKR 核心持倉"
@@ -2031,7 +2018,7 @@
         {/* ================= SHEET: SAFE DELETE WITH REFUND CHOICE (FIX 3) ================= */}
         <BottomSheet
           open={Boolean(deleteTarget)}
-          title={deleteTarget ? `刪除「${deleteTarget.name}」` : '刪除部位'}
+          title={deleteTarget ? `刪除「${deleteTarget.name}」` : '刪除項目'}
           subtitle={deleteTarget ? `目前本金 ${Store.formatMoney(deleteTarget.principal || 0, deleteTarget.currency)}` : ''}
           onClose={() => setDeleteTarget(null)}
           footer={
@@ -2056,7 +2043,7 @@
                         deleteRefund ? 'bg-emerald-500/15 border-emerald-400/50' : 'bg-black/45 border-white/10'
                       }`}
                     >
-                      <div className="text-[14px] font-bold text-white">撤銷並退回本金至活期帳戶（推薦）</div>
+                      <div className="text-[14px] font-bold text-white">刪除並退回本金至活期帳戶</div>
                       <div className="text-[11.5px] text-zinc-400 mt-0.5 tabular-nums">
                         將本金 {Store.formatMoney(deleteTarget.principal, deleteTarget.currency)} 全額退回下列帳戶，避免資金消失。
                       </div>
@@ -2069,7 +2056,7 @@
                         !deleteRefund ? 'bg-rose-500/15 border-rose-400/50' : 'bg-black/45 border-white/10'
                       }`}
                     >
-                      <div className="text-[14px] font-bold text-white">僅刪除紀錄（不變動任何活期餘額）</div>
+                      <div className="text-[14px] font-bold text-white">僅刪除紀錄，不變動活期餘額</div>
                       <div className="text-[11.5px] text-zinc-400 mt-0.5">
                         適用於「補錄既有持倉」誤填想直接移除的情況。
                       </div>
@@ -2100,11 +2087,11 @@
                       onClick={() => {
                         Store.setInvestmentArchiveHidden(deleteTarget.id, true);
                         setDeleteTarget(null);
-                        showToast(`已封存隱藏「${deleteTarget.name}」（仍計入報表統計）`);
+                        showToast(`已封存隱藏「${deleteTarget.name}」`);
                       }}
                       className="w-full py-3 rounded-2xl bg-white/[0.10] border border-white/15 text-white text-[14px] font-semibold"
                     >
-                      改為封存隱藏（推薦・不影響統計）
+                      改為封存隱藏
                     </button>
                   )}
                 </div>
@@ -2117,7 +2104,7 @@
         <BottomSheet
           open={settleOpen && Boolean(focusedInv)}
           title={focusedInv ? `到期處理 · ${focusedInv.name}` : '到期處理'}
-          subtitle={focusedInv ? `本金 ${Store.formatMoney(focusedInv.principal, focusedInv.currency)}（本金直接回活期，僅利息記收入明細）` : ''}
+          subtitle={focusedInv ? `本金 ${Store.formatMoney(focusedInv.principal, focusedInv.currency)}` : ''}
           onClose={() => setSettleOpen(false)}
           footer={
             <button
@@ -2325,7 +2312,7 @@
               {cashEventMode === 'TOPUP'
                 ? (cashDraft.linkCash && !topUpBalanceCheck.ok ? '扣款帳戶餘額不足' : '確認追加投入')
                 : cashEventMode === 'DIVIDEND'
-                ? '確認配息入帳（記收入明細）'
+                ? '確認入帳'
                 : '確認賣出結算'}
             </button>
           }
@@ -2372,7 +2359,7 @@
               {(cashEventMode === 'TOPUP' || cashEventMode === 'SELL') && focusedInv.type === 'STOCK_ETF' && (
                 <div>
                   <label className="text-[12px] text-zinc-400 block mb-1.5">
-                    {cashEventMode === 'TOPUP' ? '新增股數（選填）' : '賣出股數（選填）'}
+                    {cashEventMode === 'TOPUP' ? '新增股數' : '賣出股數'}
                   </label>
                   <NumericInput
                     size="sm"
@@ -2390,7 +2377,7 @@
                     onClick={() => setCashDraft((p) => Object.assign({}, p, { fullClose: !p.fullClose }))}
                     className="w-full px-3.5 py-3 rounded-xl bg-black/45 border border-white/[0.1] flex items-center justify-between"
                   >
-                    <span className="text-[13px] text-zinc-200">全額清倉並移入歸檔</span>
+                    <span className="text-[13px] text-zinc-200">全額清倉並結清</span>
                     <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${cashDraft.fullClose ? 'bg-amber-400 text-black' : 'bg-white/10 text-zinc-400'}`}>
                       {cashDraft.fullClose ? '全額清倉' : '部分賣出'}
                     </span>
@@ -2447,12 +2434,12 @@
               </div>
 
               <div>
-                <label className="text-[12px] text-zinc-400 block mb-1">備註（選填）</label>
+                <label className="text-[12px] text-zinc-400 block mb-1">備註</label>
                 <input
                   type="text"
                   value={cashDraft.note}
                   onChange={(e) => setCashDraft((p) => Object.assign({}, p, { note: e.target.value }))}
-                  placeholder="選填說明"
+                  placeholder="備註"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
                 />
               </div>
@@ -2582,7 +2569,7 @@
                   />
                 </div>
                 <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1.5">成交股數（支援小數股）</label>
+                  <label className="text-[12px] text-zinc-400 block mb-1.5">成交股數</label>
                   <NumericInput
                     size="md"
                     value={dcaExecDraft.shares}
@@ -2647,7 +2634,7 @@
         <BottomSheet
           open={syncOpen}
           title="券商結單 JSON 同步"
-          subtitle="貼上或上傳 AI 解析產出的標準 JSON，自動對齊持倉與券商現金"
+          subtitle="貼上或上傳結單 JSON 以同步持倉及現金"
           maxHeight="90dvh"
           onClose={() => setSyncOpen(false)}
           footer={
@@ -2668,7 +2655,7 @@
               onChange={setSyncTab}
               options={[
                 { value: 'IMPORT', label: '匯入 JSON 同步' },
-                { value: 'HISTORY', label: `同步歸檔 (${snapList.length})` }
+                { value: 'HISTORY', label: `同步紀錄 (${snapList.length})` }
               ]}
             />
 
@@ -2742,7 +2729,7 @@
 
                   <textarea
                     rows={5}
-                    placeholder="將 AI Skill 解析出的結單 JSON 貼到此處…"
+                    placeholder="貼上結單 JSON…"
                     value={syncJsonText}
                     onChange={(e) => setSyncJsonText(e.target.value)}
                     className="w-full p-3 rounded-2xl bg-black/60 border border-white/[0.12] text-[12px] font-mono text-zinc-100 outline-none resize-none"
@@ -2860,7 +2847,7 @@
             {syncTab === 'HISTORY' && (
               <div className="space-y-3">
                 {snapList.length === 0 ? (
-                  <div className="py-10 text-center text-[13px] text-zinc-500">尚無結單同步歸檔</div>
+                  <div className="py-10 text-center text-[13px] text-zinc-500">尚無結單同步紀錄</div>
                 ) : (
                   snapList.map((sn, idx) => {
                     const prev = snapList[idx + 1] || null;
@@ -2887,7 +2874,7 @@
                           </div>
                           {delta != null && (
                             <div className="text-[11px] text-zinc-400 tabular-nums">
-                              較上期歸檔：
+                              較上期：
                               <span className={`font-semibold ml-1 ${delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
                                 {Store.formatMoney(delta, sn.baseCurrency, { showPlus: true })}
                               </span>
@@ -2908,14 +2895,14 @@
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (window.confirm(`確定刪除歸檔「${sn.label}」？`)) {
+                                  if (window.confirm(`確定刪除紀錄「${sn.label}」？`)) {
                                     Store.deleteWealthSnapshot(sn.id);
-                                    showToast('已刪除歷史歸檔');
+                                    showToast('已刪除歷史紀錄');
                                   }
                                 }}
                                 className="text-[11.5px] text-rose-400 flex items-center gap-1"
                               >
-                                <Icon name="trash" size={12} /> 刪除此歸檔
+                                <Icon name="trash" size={12} /> 刪除此紀錄
                               </button>
                             </div>
                           </div>

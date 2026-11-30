@@ -1,8 +1,9 @@
+// store.js · Stage 5 r2 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 5 r1';
+  const APP_VERSION = 'Stage 5 r2';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -90,7 +91,7 @@
   const DEFAULT_POOLS = [
     { id: 'pool_liquid', name: '日常流動', color: '#34D399', settlementAccountId: null, settlementBalanceId: null, note: '日常飲食、個人消費與生活開支' },
     { id: 'pool_household', name: '家庭共同', color: '#38BDF8', settlementAccountId: null, settlementBalanceId: null, note: '居家帳單、買菜日用與共同支出' },
-    { id: 'pool_reserve', name: '備用底倉', color: '#60A5FA', settlementAccountId: null, settlementBalanceId: null, note: '應急備用金與大額固定支出' },
+    { id: 'pool_reserve', name: '應急備用', color: '#60A5FA', settlementAccountId: null, settlementBalanceId: null, note: '應急備用金及大額固定開支' },
     { id: 'pool_goal', name: '專項目標', color: '#FBBF24', settlementAccountId: null, settlementBalanceId: null, note: '旅遊、換車或年度儲蓄專項' },
     { id: 'pool_invest', name: '投資交割', color: '#A78BFA', settlementAccountId: null, settlementBalanceId: null, note: '券商入金、定期與投資收益' }
   ];
@@ -261,6 +262,7 @@
         onboardingDone: true,
         baseCurrency: base,
         privacyMode: false,
+        theme: 'light',
         defaultExpenseSource: `ACCOUNT::${accId}::${balId}`,
         fxRates: buildFxMap(base)
       },
@@ -314,6 +316,7 @@
         onboardingDone: true,
         baseCurrency: base,
         privacyMode: false,
+        theme: 'light',
         defaultExpenseSource: 'CARD::card_1::',
         fxRates: buildFxMap(base)
       },
@@ -331,7 +334,7 @@
             { id: 'bal_main_hkd', currency: base === 'HKD' ? 'USD' : 'HKD', amount: 12000, poolId: 'pool_reserve', isDefaultPayment: false }
           ],
           allocations: [
-            { id: 'alloc_1', currency: base, name: '應急底倉', amount: 20000, locked: false, poolId: 'pool_reserve' }
+            { id: 'alloc_1', currency: base, name: '應急備用金', amount: 20000, locked: false, poolId: 'pool_reserve' }
           ]
         },
         {
@@ -348,14 +351,14 @@
         {
           id: 'acc_bank_high',
           name: '高息儲蓄銀行',
-          subtitle: '高息底倉與目標戶',
+          subtitle: '高息備用及目標戶口',
           type: 'BANK',
           theme: 'emerald',
           balances: [
             { id: 'bal_high_base', currency: base, amount: 245000, poolId: 'pool_reserve', isDefaultPayment: false }
           ],
           allocations: [
-            { id: 'alloc_3', currency: base, name: '核心凍結底倉', amount: 200000, locked: false, poolId: 'pool_reserve' },
+            { id: 'alloc_3', currency: base, name: '核心備用金', amount: 200000, locked: false, poolId: 'pool_reserve' },
             { id: 'alloc_2', currency: base, name: '年度旅行基金', amount: 18000, locked: false, poolId: 'pool_goal' }
           ]
         },
@@ -854,6 +857,7 @@
           onboardingDone: true,
           baseCurrency: base,
           privacyMode: false,
+          theme: 'light',
           defaultExpenseSource: null,
           updatedAt: null,
           revision: 0,
@@ -1019,6 +1023,20 @@
     return createInitialUnboardedState();
   })();
 
+  const THEME_LS_KEY = 'wealth_theme_mode_v1';
+  function applyThemeToDOM(mode) {
+    const resolved = mode === 'dark' ? 'dark' : 'light';
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', resolved);
+      const mt = document.querySelector('meta[name="theme-color"]');
+      if (mt) mt.setAttribute('content', resolved === 'dark' ? '#000000' : '#F2F4F8');
+      const mb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+      if (mb) mb.setAttribute('content', resolved === 'dark' ? 'black-translucent' : 'default');
+    }
+    try { localStorage.setItem(THEME_LS_KEY, resolved); } catch (e) {}
+  }
+  applyThemeToDOM(state && state.meta && state.meta.theme ? state.meta.theme : 'light');
+
   const listeners = new Set();
 
   function persist(opts) {
@@ -1091,6 +1109,7 @@
             const ser = JSON.stringify(state);
             storageStatus.approxBytes = ser.length * 2;
           } catch (_) {}
+          applyThemeToDOM(state.meta && state.meta.theme);
           emit({ source: 'IDB_HYDRATE' });
           return;
         }
@@ -1527,7 +1546,7 @@
     Object.keys(poolTotals).forEach((pid) => {
       const val = round2(poolTotals[pid]);
       if (val <= 0) return;
-      const pObj = (s.pools || []).find((p) => p.id === pid) || { id: pid, name: '一般資金池', color: '#9CA3AF' };
+      const pObj = (s.pools || []).find((p) => p.id === pid) || { id: pid, name: '一般用途', color: '#9CA3AF' };
       const bankInfo = resolveBankAccountInfo(
         pObj.settlementAccountId || card.autoPayAccountId,
         pObj.settlementBalanceId || card.autoPayBalanceId,
@@ -2390,6 +2409,7 @@
       }
       state = next;
       persist({ bumpTimestamp: false });
+      applyThemeToDOM(state.meta && state.meta.theme);
       emit({ source: 'CLOUD_PULL' });
       return state;
     },
@@ -2432,6 +2452,15 @@
       const draft = cloneState();
       draft.meta.privacyMode = !draft.meta.privacyMode;
       state = draft;
+      notify();
+    },
+
+    setTheme(mode) {
+      const nextMode = mode === 'dark' ? 'dark' : 'light';
+      const draft = cloneState();
+      draft.meta.theme = nextMode;
+      state = draft;
+      applyThemeToDOM(nextMode);
       notify();
     },
 
@@ -2592,7 +2621,7 @@
       acc.allocations.push({
         id: uid('alloc'),
         currency,
-        name: (payload.name || '新份額').trim(),
+        name: (payload.name || '新預留款項').trim(),
         amount: Math.max(0, round2(payload.amount || 0)),
         locked: false,
         poolId: payload.poolId || 'pool_reserve'
@@ -2652,7 +2681,7 @@
         .map((x) => ({
           id: x.id || uid('alloc'),
           currency,
-          name: String(x.name || '未命名份額').trim() || '未命名份額',
+          name: String(x.name || '未命名款項').trim() || '未命名款項',
           amount: Math.max(0, round2(x.amount || 0)),
           locked: false,
           poolId: x.poolId || 'pool_reserve'
@@ -2962,7 +2991,7 @@
       const draft = cloneState();
       const pool = {
         id: uid('pool'),
-        name: (payload.name || '新資金池').trim(),
+        name: (payload.name || '新用途分類').trim(),
         color: payload.color || POOL_COLORS[draft.pools.length % POOL_COLORS.length],
         settlementAccountId: payload.settlementAccountId || null,
         settlementBalanceId: payload.settlementBalanceId || null,
@@ -3429,7 +3458,7 @@
 
       const inv = {
         id: uid('inv'),
-        name: (payload.name || (type === 'FIXED_DEPOSIT' ? '定期存款' : '新投資部位')).trim(),
+        name: (payload.name || (type === 'FIXED_DEPOSIT' ? '定期存款' : '新投資項目')).trim(),
         ticker: (payload.ticker || '').trim().toUpperCase(),
         type,
         status: 'ACTIVE',
@@ -4106,9 +4135,9 @@
         });
       });
       checks.push({
-        label: '戶口內部份額不超額',
+        label: '戶口預留款項檢查',
         ok: !overflow,
-        detail: overflow ? '部分帳戶切分額大於餘額' : '所有切分額均在餘額內'
+        detail: overflow ? '部分帳戶預留金額超出餘額' : '所有預留金額均在餘額範圍內'
       });
 
       let brokenLoan = false;
@@ -4125,22 +4154,22 @@
         }
       });
       checks.push({
-        label: '應收／借貸成對結清一致性',
+        label: '代墊及借貸紀錄核對',
         ok: !brokenLoan,
-        detail: brokenLoan ? '發現孤立結清紀錄' : '雙向關聯 100% 閉環'
+        detail: brokenLoan ? '發現異常結清紀錄' : '資料核對正常'
       });
 
       const boundPools = state.pools.filter((p) => p.settlementAccountId).length;
       checks.push({
-        label: '分類與資金池交叉結算設定',
+        label: '分類及用途設定',
         ok: state.pools.length > 0 && state.categories.length > 0,
-        detail: `${state.pools.length} 個資金池（已綁定找數戶口 ${boundPools} 個）`
+        detail: `${state.pools.length} 個用途分類（已綁定找數戶口 ${boundPools} 個）`
       });
 
       const kb = Math.max(1, Math.round((storageStatus.approxBytes || 0) / 1024));
       const sizeStr = kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb} KB`;
       checks.push({
-        label: '本機資料庫引擎 (IndexedDB)',
+        label: '本機資料庫狀態',
         ok: storageStatus.idbReady || !storageStatus.error,
         detail: `${storageStatus.engine} · 已用 ${sizeStr} · ${(state.transactions || []).length} 筆明細${storageStatus.persisted ? '（系統持久化已授權）' : ''}`
       });

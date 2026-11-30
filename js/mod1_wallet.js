@@ -240,7 +240,7 @@
           const freePct = capTotal > 0 ? Math.round((free / denom) * 100) : 0;
           segments.push({
             id: '__free__',
-            name: '自由餘額',
+            name: '可用餘額',
             amount: free,
             pct: freePct,
             color: '#34D399',
@@ -388,7 +388,7 @@
       Store.replaceAccountAllocations(focusedAcc.id, activeBalance.currency, rebalanceDraft);
       setRebalanceOpen(false);
       setEditingAllocId(null);
-      showToast(wasLocked ? '已修正份額並解除卡片鎖定' : '已儲存份額調配');
+      showToast(wasLocked ? '已修正預留款項並解除卡片鎖定' : '已儲存預留款項調配');
     };
 
     // Linked Fixed Deposits (Option 2A Read-Only Integration)
@@ -419,7 +419,7 @@
                 <span className="text-[11.5px] font-medium text-emerald-300/90">銀包活期總計</span>
                 {metrics.overflowAccountCount > 0 ? (
                   <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[10.5px] font-semibold text-rose-300 inline-flex items-center gap-1 whitespace-nowrap">
-                    <Icon name="lock" size={10} /> {metrics.overflowAccountCount} 張卡份額超額
+                    <Icon name="lock" size={10} /> {metrics.overflowAccountCount} 張卡預留款項超額
                   </span>
                 ) : (
                   <span className="text-[10.5px] text-zinc-400 tabular-nums">
@@ -439,13 +439,13 @@
 
             <div className="relative pt-1 grid grid-cols-2 gap-3">
               <div className="min-w-0">
-                <div className="text-[11px] text-zinc-500">未劃分自由額</div>
+                <div className="text-[11px] text-zinc-500">可用可用餘額</div>
                 <div className="text-[14.5px] font-semibold text-emerald-300 tabular-nums mt-0.5 whitespace-nowrap">
                   {Store.formatMoney(metrics.freeWallet, state.meta.baseCurrency)}
                 </div>
               </div>
               <div className="min-w-0 text-right">
-                <div className="text-[11px] text-zinc-500">已劃分虛擬份額</div>
+                <div className="text-[11px] text-zinc-500">已預留款項</div>
                 <div className="text-[14.5px] font-semibold text-sky-200 tabular-nums mt-0.5 whitespace-nowrap">
                   {Store.formatMoney(metrics.allocatedWallet, state.meta.baseCurrency)}
                 </div>
@@ -485,6 +485,7 @@
                         setFocusedAccId(acc.id);
                         setFlipped(false);
                       }}
+                      data-card-surface="dark"
                       style={{
                         background: theme.bg,
                         zIndex: idx + 1
@@ -524,7 +525,7 @@
                           <div className="text-[10.5px] mt-0.5 whitespace-nowrap tabular-nums">
                             {ov.hasOverflow ? (
                               <span className="px-1.5 py-0.5 rounded bg-rose-500/30 border border-rose-300/50 text-rose-100 font-semibold inline-flex items-center gap-1">
-                                <Icon name="lock" size={9} /> 份額超額 · 請修正
+                                <Icon name="lock" size={9} /> 預留款項超額 · 請修正
                               </span>
                             ) : extraBals.length > 0 ? (
                               <span className="text-sky-200 font-medium">
@@ -610,16 +611,17 @@
                   }}
                   className="px-3 py-1.5 rounded-full bg-[#1C1C22] border border-white/10 text-[12px] font-medium text-zinc-200 active:bg-white/15"
                 >
-                  {flipped ? '取消並返回正面' : '卡片設定'}
+                  {flipped ? '返回' : '卡片設定'}
                 </button>
               </div>
 
               {/* Card Front or Back */}
               {!flipped ? (
                 <div
-                  className={`rounded-[24px] p-5 border shadow-[0_18px_40px_rgba(0,0,0,0.65)] relative overflow-hidden space-y-4 ${
+                  className={`rounded-[22px] p-4 border shadow-[0_18px_40px_rgba(0,0,0,0.65)] relative overflow-hidden space-y-3 ${
                     isCardSoftLocked ? 'border-rose-400/75' : 'border-white/20'
                   }`}
+                  data-card-surface="dark"
                   style={{ background: theme.bg }}
                 >
                   <CardAuraLayers theme={theme} lockedAlert={isCardSoftLocked} />
@@ -728,7 +730,7 @@
                       }}
                       className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/15 text-[11.5px] font-medium text-white/85 shrink-0 active:bg-black/50"
                     >
-                      校準
+                      調整
                     </button>
                   </div>
 
@@ -744,7 +746,7 @@
                             需調減 {Store.formatMoney(allocStats.deficit, activeBalance.currency)}
                           </div>
                           <div className="text-[11px] text-rose-200/80 tabular-nums truncate">
-                            份額合計 {Store.formatMoney(allocStats.allocatedSum, activeBalance.currency)}
+                            已預留 {Store.formatMoney(allocStats.allocatedSum, activeBalance.currency)}
                           </div>
                         </div>
                       </div>
@@ -823,7 +825,7 @@
                   </div>
                   <div>
                     <label className="text-[11px] text-emerald-300 font-medium block mb-1">
-                      歸屬資金池（{activeBalance.currency} 戶口）
+                      用途分類（{activeBalance.currency} 戶口）
                     </label>
                     <select
                       value={editCardDraft.poolId}
@@ -844,6 +846,7 @@
                           className={`py-2 rounded-xl text-[11px] font-medium border transition ${
                             editCardDraft.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
                           }`}
+                          data-card-surface="dark"
                           style={{ background: t.bg }}
                         >
                           {t.name}
@@ -863,7 +866,7 @@
                         });
                         Store.calibrateBalance(focusedAcc.id, activeBalance.id, null, editCardDraft.poolId);
                         setFlipped(false);
-                        showToast('卡片與資金池設定已儲存');
+                        showToast('卡片與用途分類設定已儲存');
                       }}
                       className="flex-1 py-2.5 rounded-xl bg-white text-black text-[13px] font-semibold"
                     >
@@ -907,7 +910,7 @@
                         </div>
                         <div className="min-w-0">
                           <div className="text-[12.5px] font-semibold text-amber-200 truncate">
-                            關聯定期存款（{linkedDeposits.count} 筆 · 不計入活期）
+                            關聯定期存款（{linkedDeposits.count} 筆）
                           </div>
                           <div className="text-[11px] text-amber-100/70 truncate tabular-nums mt-0.5">
                             {linkedDeposits.items[0].name}
@@ -928,12 +931,12 @@
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-[14.5px] font-semibold text-white">虛擬份額切分 ({activeBalance.currency})</div>
+                        <div className="text-[14.5px] font-semibold text-white">預留款項 ({activeBalance.currency})</div>
                         <div className="text-[12px] text-zinc-400 mt-0.5 tabular-nums">
                           {isCardSoftLocked ? (
-                            <span>份額總和 <strong className="text-rose-300 font-semibold">{Store.formatMoney(allocStats.allocatedSum, activeBalance.currency)}</strong></span>
+                            <span>已預留總額 <strong className="text-rose-300 font-semibold">{Store.formatMoney(allocStats.allocatedSum, activeBalance.currency)}</strong></span>
                           ) : (
-                            <span>自由餘額 <strong className="text-emerald-400 font-semibold">{Store.formatMoney(freeAmount, activeBalance.currency)}</strong></span>
+                            <span>可用餘額 <strong className="text-emerald-400 font-semibold">{Store.formatMoney(freeAmount, activeBalance.currency)}</strong></span>
                           )}
                         </div>
                       </div>
@@ -960,14 +963,14 @@
                           }}
                           className="px-3 py-1.5 rounded-full bg-white text-black text-[12px] font-bold active:scale-95 transition whitespace-nowrap"
                         >
-                          + 份額
+                          + 預留
                         </button>
                       </div>
                     </div>
 
                     {activeAllocations.length === 0 ? (
-                      <div className="py-4 px-3 rounded-2xl bg-[#111116] border border-white/[0.07] text-center text-[12px] text-zinc-400">
-                        此幣種目前全額為自由活期，點右上「+ 份額」建立虛擬預留切分。
+                      <div className="py-2.5 px-3 rounded-xl bg-[#111116] border border-white/[0.07] text-center text-[12px] text-zinc-400">
+                        暫無預留款項，全部為可用活期餘額
                       </div>
                     ) : (
                       <div className={`rounded-2xl bg-[#111116] border divide-y divide-white/[0.06] overflow-hidden ${
@@ -1024,7 +1027,7 @@
                                     type="text"
                                     value={al.name}
                                     onChange={(e) => Store.updateAllocation(focusedAcc.id, al.id, { name: e.target.value })}
-                                    placeholder="份額名稱"
+                                    placeholder="款項名稱"
                                     className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
                                   />
 
@@ -1032,7 +1035,7 @@
                                     size="sm"
                                     value={al.amount}
                                     currency={activeBalance.currency}
-                                    label={`調整「${al.name}」份額（上限 ${Store.formatMoney(effectiveMax, activeBalance.currency)}）`}
+                                    label={`調整「${al.name}」預留（上限 ${Store.formatMoney(effectiveMax, activeBalance.currency)}）`}
                                     quickAdds={[1000, 5000, 10000]}
                                     onChange={(val) => {
                                       const clamped = Math.max(0, Math.min(val, effectiveMax));
@@ -1135,7 +1138,7 @@
                                       onClick={() => {
                                         Store.deleteAllocation(focusedAcc.id, al.id);
                                         setEditingAllocId(null);
-                                        showToast('已刪除份額');
+                                        showToast('已刪除款項');
                                       }}
                                       className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 flex items-center gap-1"
                                     >
@@ -1176,6 +1179,7 @@
                           className={`relative shrink-0 min-w-[144px] p-3 rounded-2xl border text-left active:scale-95 transition overflow-hidden ${
                             aOv.hasOverflow ? 'border-rose-400/70' : 'border-white/15'
                           }`}
+                          data-card-surface="dark"
                           style={{ background: th.bg }}
                         >
                           <div className="absolute inset-0 pointer-events-none" style={{ background: th.glow }} />
@@ -1199,7 +1203,7 @@
         {/* Sheet: Unified Draft Allocation Rebalance & Overflow Fix (獨立草稿調配頁) */}
         <BottomSheet
           open={rebalanceOpen && Boolean(focusedAcc && activeBalance)}
-          title={allocStats.isSoftLocked ? '修正超額份額' : '虛擬份額調配'}
+          title={allocStats.isSoftLocked ? '調整超額款項' : '調整預留款項'}
           subtitle={focusedAcc && activeBalance ? `${focusedAcc.name} · ${activeBalance.currency} 活期餘額 ${Store.formatMoney(activeBalance.amount, activeBalance.currency)}` : ''}
           maxHeight="90dvh"
           onClose={() => setRebalanceOpen(false)}
@@ -1216,7 +1220,7 @@
                 }`}
               >
                 {rebalanceMetrics.isBalanced
-                  ? (allocStats.isSoftLocked ? '確認修正並解除鎖定' : '儲存份額調配')
+                  ? (allocStats.isSoftLocked ? '確認修正並解除鎖定' : '儲存預留款項調配')
                   : `尚需調減 ${Store.formatMoney(rebalanceMetrics.deficit, activeBalance.currency)} 才可儲存`}
               </button>
             ) : null
@@ -1259,7 +1263,7 @@
 
                 {activeBalance.amount < 0 && (
                   <div className="text-[11px] text-rose-200/90 text-center">
-                    帳戶目前透支，請將所有份額歸零或刪除以解除鎖定。
+                    帳戶目前透支，請將所有預留款項歸零或刪除以解除鎖定。
                   </div>
                 )}
 
@@ -1351,7 +1355,7 @@
                                 type="button"
                                 onClick={() => updateRebalanceItem(item.id, { deleted: true, pinned: false })}
                                 className="p-1.5 rounded-lg bg-rose-500/15 text-rose-400"
-                                title="刪除份額"
+                                title="刪除款項"
                               >
                                 <Icon name="trash" size={13} />
                               </button>
@@ -1552,7 +1556,7 @@
               />
             </div>
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">歸屬資金池</label>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">用途分類</label>
               <select
                 value={newAcc.poolId}
                 onChange={(e) => setNewAcc((p) => Object.assign({}, p, { poolId: e.target.value }))}
@@ -1572,6 +1576,7 @@
                     className={`py-2 rounded-xl text-[11px] font-medium border transition ${
                       newAcc.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
                     }`}
+                    data-card-surface="dark"
                     style={{ background: t.bg }}
                   >
                     {t.name}
@@ -1585,7 +1590,7 @@
         {/* Sheet: Calibrate Balance */}
         <BottomSheet
           open={calibOpen && Boolean(focusedAcc && activeBalance)}
-          title={focusedAcc ? `${focusedAcc.name} · 餘額校準` : '餘額校準'}
+          title={focusedAcc ? `${focusedAcc.name} · 調整餘額` : '調整餘額'}
           subtitle={activeBalance ? `幣種 ${activeBalance.currency}` : ''}
           onClose={() => setCalibOpen(false)}
           footer={
@@ -1594,11 +1599,11 @@
               onClick={() => {
                 Store.calibrateBalance(focusedAcc.id, activeBalance.id, calibDraft.amount, calibDraft.poolId);
                 setCalibOpen(false);
-                showToast('餘額已校準');
+                showToast('餘額已更新');
               }}
               className="w-full py-3.5 rounded-2xl bg-white text-black text-[15px] font-bold"
             >
-              儲存校準餘額
+              儲存餘額
             </button>
           }
         >
@@ -1609,12 +1614,12 @@
                 size="lg"
                 value={calibDraft.amount}
                 currency={activeBalance ? activeBalance.currency : state.meta.baseCurrency}
-                label="校準實際餘額"
+                label="調整實際餘額"
                 onChange={(val) => setCalibDraft((p) => Object.assign({}, p, { amount: val }))}
               />
             </div>
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">歸屬資金池</label>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">用途分類</label>
               <select
                 value={calibDraft.poolId}
                 onChange={(e) => setCalibDraft((p) => Object.assign({}, p, { poolId: e.target.value }))}
@@ -1670,7 +1675,7 @@
               />
             </div>
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">歸屬資金池</label>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">用途分類</label>
               <select
                 value={addCurDraft.poolId}
                 onChange={(e) => setAddCurDraft((p) => Object.assign({}, p, { poolId: e.target.value }))}
@@ -1740,15 +1745,15 @@
         {/* Sheet: Add Virtual Allocation (Strict Anti-Overdraft Capped to Free Balance) */}
         <BottomSheet
           open={addAllocOpen && Boolean(focusedAcc && activeBalance)}
-          title="新增虛擬份額"
-          subtitle={activeBalance ? `可分配自由餘額：${Store.formatMoney(freeAmount, activeBalance.currency)}` : ''}
+          title="新增預留款項"
+          subtitle={activeBalance ? `可分配可用餘額：${Store.formatMoney(freeAmount, activeBalance.currency)}` : ''}
           onClose={() => setAddAllocOpen(false)}
           footer={
             <button
               type="button"
               onClick={() => {
                 if (!allocDraft.name.trim()) {
-                  showToast('請輸入份額名稱');
+                  showToast('請輸入款項名稱');
                   return;
                 }
                 const safeAmt = Math.max(0, Math.min(Number(allocDraft.amount || 0), freeAmount));
@@ -1758,20 +1763,20 @@
                   locked: false
                 });
                 setAddAllocOpen(false);
-                showToast('已新增虛擬份額');
+                showToast('已新增預留款項');
               }}
               className="w-full py-3.5 rounded-2xl bg-white text-black text-[15px] font-bold"
             >
-              建立份額
+              建立預留款項
             </button>
           }
         >
           <div className="space-y-4">
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">份額名稱</label>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">款項名稱</label>
               <input
                 type="text"
-                placeholder="例如：供樓份額、應急底倉、旅行基金"
+                placeholder="例如：供樓、應急備用金、旅遊基金"
                 value={allocDraft.name}
                 onChange={(e) => setAllocDraft((p) => Object.assign({}, p, { name: e.target.value }))}
                 className="w-full px-3.5 py-3 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
@@ -1794,12 +1799,12 @@
               <NumericInput
                 value={allocDraft.amount}
                 currency={activeBalance ? activeBalance.currency : state.meta.baseCurrency}
-                label={`份額金額（上限 ${activeBalance ? Store.formatMoney(freeAmount, activeBalance.currency) : ''}）`}
+                label={`預留款項金額（上限 ${activeBalance ? Store.formatMoney(freeAmount, activeBalance.currency) : ''}）`}
                 quickAdds={[1000, 5000, 10000]}
                 onChange={(val) => {
                   const clamped = Math.max(0, Math.min(val, freeAmount));
                   if (val > freeAmount + 0.005) {
-                    showToast(`已封頂於目前自由餘額 ${Store.formatMoney(freeAmount, activeBalance.currency)}`);
+                    showToast(`已封頂於目前可用餘額 ${Store.formatMoney(freeAmount, activeBalance.currency)}`);
                   }
                   setAllocDraft((p) => Object.assign({}, p, { amount: clamped }));
                 }}
@@ -1820,7 +1825,7 @@
               </div>
             ) : (
               <div className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] space-y-2 text-[12px] text-zinc-400">
-                <div>目前自由餘額為 0，可直接建立 0 元份額佔位，或先由現有份額調配騰出空間。</div>
+                <div>可用餘額為 0，可先建立項目再由其他預留款項調整。</div>
                 {activeAllocations.length > 0 && (
                   <button
                     type="button"
@@ -1830,7 +1835,7 @@
                     }}
                     className="px-3 py-1.5 rounded-lg bg-white/10 text-white text-[12px] font-semibold"
                   >
-                    前往份額調配頁 ›
+                    前往預留款項調配頁 ›
                   </button>
                 )}
               </div>

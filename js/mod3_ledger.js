@@ -796,7 +796,7 @@
                   >
                     <span className="text-zinc-500 text-[14px] shrink-0">↳</span>
                     <span className={`text-[15px] truncate flex-1 ${selectedSub ? 'text-white font-medium' : 'text-zinc-400'}`}>
-                      {selectedSub ? selectedSub.name : '點選小類'}
+                      {selectedSub ? selectedSub.name : '點擊小類'}
                     </span>
                     <span className="text-[11px] text-zinc-500 shrink-0">▾</span>
                   </button>
@@ -836,7 +836,7 @@
                           style={{ background: selectedPoolObj ? selectedPoolObj.color : '#34D399' }}
                         />
                         <span className="text-[15px] font-semibold text-white truncate flex-1">
-                          {selectedPoolObj ? selectedPoolObj.name : '資金池'}
+                          {selectedPoolObj ? selectedPoolObj.name : '用途分類'}
                         </span>
                         <span className={`text-[10.5px] px-1.5 py-0.5 rounded shrink-0 ${
                           poolAutoLinked ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
@@ -875,7 +875,7 @@
                           style={{ background: selectedPoolObj ? selectedPoolObj.color : '#34D399' }}
                         />
                         <span className="text-[15px] font-semibold text-white truncate">
-                          {selectedPoolObj ? selectedPoolObj.name : '歸屬資金池'}
+                          {selectedPoolObj ? selectedPoolObj.name : '用途分類'}
                         </span>
                         {poolAutoLinked && (
                           <span className="text-[10.5px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 shrink-0">
@@ -960,6 +960,7 @@
                   type="button"
                   onClick={() => openAccountPanel()}
                   className="min-w-[116px] max-w-[148px] px-3 flex flex-col justify-center text-left border-r border-white/[0.1] active:opacity-80 transition shrink-0"
+                  data-card-surface="dark"
                   style={{ background: fromOpt ? fromOpt.bg : '#1E1F24' }}
                 >
                   <span className="text-[10.5px] text-white/70 leading-none">{accountRoleLabel}</span>
@@ -1071,7 +1072,7 @@
           {panel === 'CATEGORY' && (
             <div className="h-[304px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
-                <span className="text-[12px] font-medium text-zinc-400">左選大類別 · 右點小類別即套用</span>
+                <span className="text-[12px] font-medium text-zinc-400">點擊類別即可套用</span>
                 <button
                   type="button"
                   onClick={() => setPanel('KEYPAD')}
@@ -1125,7 +1126,7 @@
                             <span
                               className="w-1.5 h-1.5 rounded-full"
                               style={{ background: sel ? '#000000' : overridePool.color }}
-                              title={`自動歸屬：${overridePool.name}`}
+                              title={`用途：${overridePool.name}`}
                             />
                           )}
                         </button>
@@ -1282,7 +1283,7 @@
           {panel === 'POOL' && showPoolForType && (
             <div className="h-[304px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-medium text-zinc-400">選擇歸屬資金池（交叉找數依據）</span>
+                <span className="text-[12.5px] font-medium text-zinc-400">選擇用途分類</span>
                 <div className="flex items-center gap-2.5">
                   {!poolAutoLinked && (
                     <button
@@ -1551,7 +1552,7 @@
                   </div>
                 )}
                 <div>
-                  <label className="text-[11.5px] text-zinc-400 block mb-1">備註說明（選填）</label>
+                  <label className="text-[11.5px] text-zinc-400 block mb-1">備註說明</label>
                   <input
                     type="text"
                     placeholder="輸入備註內容…"
@@ -1628,13 +1629,13 @@
             </div>
             {showPoolForType && (
               <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">獨立歸屬資金池（選填）</label>
+                <label className="text-[12px] text-zinc-400 block mb-1.5">指定用途分類</label>
                 <select
                   value={quickSubPool}
                   onChange={(e) => setQuickSubPool(e.target.value)}
                   className="w-full px-3.5 py-3 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
                 >
-                  <option value="">繼承大類別預設資金池</option>
+                  <option value="">沿用大類預設用途</option>
                   {state.pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
@@ -1820,7 +1821,7 @@
       <BottomSheet
         open={open}
         title="月度發薪分流"
-        subtitle="批次入帳、固定撥款與自訂流轉方向"
+        subtitle="批次入帳及固定轉帳"
         onClose={onClose}
         footer={footerContent}
       >
@@ -2025,7 +2026,7 @@
 
               {draft.type === 'EXPENSE' && (
                 <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1.5">歸屬資金池</label>
+                  <label className="text-[12px] text-zinc-400 block mb-1.5">用途分類</label>
                   <select
                     value={draft.poolId}
                     onChange={(e) => setDraft((p) => Object.assign({}, p, { poolId: e.target.value }))}
@@ -2315,15 +2316,15 @@
       const res = Store.deleteTransaction(tx.id);
       setExpandedTxId(null);
       if (res.mode === 'PAIRED_DELETE') {
-        showToast('已成對刪除代墊／借貸與結清紀錄並回滾餘額');
+        showToast('已刪除紀錄並還原帳戶餘額');
       } else if (res.mode === 'REOPEN_LOAN') {
         showToast('已刪除結清紀錄，原單已回復為待收／待還狀態');
       } else if (isCardPay) {
-        showToast('已撤銷找數並回滾銀行餘額與卡數');
+        showToast('已取消找數並還原餘額及卡數');
       } else if (isReimb) {
-        showToast('已撤銷歸墊轉帳並回復待轉狀態');
+        showToast('已取消歸墊轉帳');
       } else {
-        showToast('已刪除並回滾帳戶餘額');
+        showToast('已刪除並還原餘額');
       }
     };
 
@@ -2419,13 +2420,13 @@
         )}
 
         {/* Calendar Strip */}
-        <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3">
-          <div className="grid grid-cols-7 gap-1 mb-1.5 text-center text-[11px] text-zinc-500">
+        <div className="rounded-2xl bg-[#111114] border border-white/[0.08] px-2.5 py-2">
+          <div className="grid grid-cols-7 gap-1 mb-1 text-center text-[10.5px] text-zinc-500">
             {WEEKDAYS.map((w) => <div key={w}>{w}</div>)}
           </div>
           <div className="grid grid-cols-7 gap-1">
             {calendarCells.map((iso, idx) => {
-              if (!iso) return <div key={`empty_${idx}`} className="h-10" />;
+              if (!iso) return <div key={`empty_${idx}`} className="h-9" />;
               const dNum = Number(iso.slice(8, 10));
               const isToday = iso === Store.todayISO();
               const isSelected = iso === selectedDate;
@@ -2437,7 +2438,7 @@
                   key={iso}
                   type="button"
                   onClick={() => setSelectedDate(isSelected ? null : iso)}
-                  className={`h-10 rounded-xl flex flex-col items-center justify-center relative transition ${
+                  className={`h-9 rounded-xl flex flex-col items-center justify-center relative transition ${
                     isSelected
                       ? 'bg-white text-black font-bold shadow-sm'
                       : isScrollActive
@@ -2703,7 +2704,7 @@
                               {/* Funding Pool + Bound Settlement Bank */}
                               {pool && (
                                 <div className="flex items-start justify-between gap-3">
-                                  <span className="text-zinc-500 shrink-0">歸屬資金池</span>
+                                  <span className="text-zinc-500 shrink-0">用途分類</span>
                                   <span className="text-zinc-100 text-right inline-flex items-center justify-end gap-1.5 flex-wrap">
                                     <span className="inline-flex items-center gap-1 font-medium">
                                       <span className="w-2 h-2 rounded-full" style={{ background: pool.color }} />
@@ -2743,7 +2744,7 @@
                               {isInvestSettle && (
                                 <div className="flex items-start justify-between gap-3">
                                   <span className="text-zinc-500 shrink-0">帳戶餘額影響</span>
-                                  <span className="text-amber-300 font-medium text-right">僅計統計績效（不重複異動餘額）</span>
+                                  <span className="text-amber-300 font-medium text-right">僅作績效統計，不影響帳戶餘額</span>
                                 </div>
                               )}
 
@@ -2836,7 +2837,7 @@
                                   ? '撤銷找數'
                                   : isReimb
                                   ? '撤銷歸墊'
-                                  : '刪除並回滾'}
+                                  : '刪除並還原餘額'}
                               </button>
                             </div>
                           </div>
@@ -2878,7 +2879,7 @@
               onClick={confirmSettleLoan}
               className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold"
             >
-              確認結清（不計入純收支）
+              確認結清
             </button>
           }
         >

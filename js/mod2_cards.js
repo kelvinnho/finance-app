@@ -53,6 +53,7 @@
     const [focusedCardId, setFocusedCardId] = useState(null);
     const [flipped, setFlipped] = useState(false);
     const [bucketFilter, setBucketFilter] = useState('BILLED'); // BILLED | UNBILLED | ALL
+    const [cardDetailTab, setCardDetailTab] = useState('SETTLE'); // SETTLE | HISTORY
 
     // Global cross-card transfer plan sheet
     const [globalSettleOpen, setGlobalSettleOpen] = useState(false);
@@ -242,6 +243,7 @@
       setFocusedCardId(card.id);
       setFlipped(false);
       setBucketFilter((card.billed || 0) > 0 ? 'BILLED' : 'UNBILLED');
+      setCardDetailTab('SETTLE');
     };
 
     const openAddCard = () => {
@@ -319,7 +321,7 @@
     const handleSingleReimburse = async (tr) => {
       if (!focusedCard || !tr || tr.isDone) return;
       if (!tr.fromAccountId || !tr.toAccountId) {
-        showToast('請先為資金池與信用卡綁定銀行戶口');
+        showToast('請先為用途分類與信用卡綁定銀行戶口');
         return;
       }
       const deductAmt = calcBankDeductAmt(tr.remainingAmount, focusedCard.currency, tr.fromAccountId, tr.fromBalanceId);
@@ -596,7 +598,7 @@
           <div className="space-y-4">
             {state.cards.length === 0 ? (
               <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-8 text-center text-[13px] text-zinc-500">
-                尚未建立任何信用卡，點擊下方新增。
+                尚未新增信用卡
               </div>
             ) : (
               <div className="relative pt-0.5">
@@ -614,6 +616,7 @@
                       key={card.id}
                       type="button"
                       onClick={() => openCardDetail(card)}
+                      data-card-surface="dark"
                       style={{
                         background: theme.bg,
                         zIndex: idx + 1
@@ -757,7 +760,7 @@
                 onClick={() => toggleCardSettings()}
                 className="px-3 py-1.5 rounded-full bg-[#1C1C22] border border-white/10 text-[12px] font-medium text-zinc-200 active:bg-white/15"
               >
-                {flipped ? '取消並返回正面' : '卡片與主戶設定'}
+                {flipped ? '返回' : '卡片與主戶設定'}
               </button>
             </div>
 
@@ -804,7 +807,8 @@
 
               return (
                 <div
-                  className="rounded-[24px] p-5 border border-white/20 shadow-[0_18px_40px_rgba(0,0,0,0.65)] relative overflow-hidden space-y-4"
+                  className="rounded-[22px] p-4 border border-white/20 shadow-[0_18px_40px_rgba(0,0,0,0.65)] relative overflow-hidden space-y-3"
+                  data-card-surface="dark"
                   style={{ background: cardTheme.bg }}
                 >
                   <CardMetallicLayers theme={cardTheme} />
@@ -981,7 +985,7 @@
                 </div>
 
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/25 space-y-1.5">
-                  <label className="text-[11.5px] font-semibold text-emerald-300 block">本卡主找數／自動扣款銀行戶口</label>
+                  <label className="text-[11.5px] font-semibold text-emerald-300 block">本卡主找數／自動轉帳銀行戶口</label>
                   <select
                     value={editDraft.autoPayKey}
                     onChange={(e) => setEditDraft((p) => Object.assign({}, p, { autoPayKey: e.target.value }))}
@@ -991,7 +995,7 @@
                     {bankOptions.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
                   </select>
                   <p className="text-[11px] text-emerald-200/70">
-                    其他資金池的刷卡消費將自動產生「來源銀行 ➔ 此主戶」的歸墊轉帳指引。
+                    其他用途的簽帳將自動計入跨行歸墊。
                   </p>
                 </div>
 
@@ -1048,22 +1052,22 @@
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[11px] text-amber-300 block mb-1">校準：本期已出帳</label>
+                    <label className="text-[11px] text-amber-300 block mb-1">修改本期帳單</label>
                     <NumericInput
                       size="sm"
                       value={editDraft.billed}
                       currency={editDraft.currency}
-                      label="校準本期已出帳金額"
+                      label="修改本期帳單金額"
                       onChange={(val) => setEditDraft((p) => Object.assign({}, p, { billed: val }))}
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-sky-300 block mb-1">校準：未出帳下期</label>
+                    <label className="text-[11px] text-sky-300 block mb-1">修改下期簽帳</label>
                     <NumericInput
                       size="sm"
                       value={editDraft.unbilled}
                       currency={editDraft.currency}
-                      label="校準未出帳下期金額"
+                      label="修改下期簽帳金額"
                       onChange={(val) => setEditDraft((p) => Object.assign({}, p, { unbilled: val }))}
                     />
                   </div>
@@ -1091,6 +1095,7 @@
                         className={`py-2 rounded-xl text-[11px] font-medium border transition ${
                           editDraft.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
                         }`}
+                        data-card-surface="dark"
                         style={{ background: t.bg }}
                       >
                         {t.name}
@@ -1129,18 +1134,17 @@
               className="rounded-[22px] bg-[#17171D] border border-white/[0.12] shadow-[0_10px_28px_rgba(0,0,0,0.45)] overflow-hidden"
               style={{ borderTop: `2px solid ${getThemeObj(focusedCard.theme).accent}88` }}
             >
-              <div className="p-3.5 space-y-3.5">
+              <div className="p-3.5 space-y-3">
                 <SegmentedControl
-                  value={bucketFilter}
-                  onChange={setBucketFilter}
+                  value={cardDetailTab}
+                  onChange={setCardDetailTab}
                   options={[
-                    { value: 'BILLED', label: '本期已出帳' },
-                    { value: 'UNBILLED', label: '未出帳下期' },
-                    { value: 'ALL', label: '全部待繳' }
+                    { value: 'SETTLE', label: '還款結算' },
+                    { value: 'HISTORY', label: `簽帳紀錄 (${cardTransactions.length})` }
                   ]}
                 />
 
-                {focusedPlan.targetTotal <= 0 ? (
+                {cardDetailTab === 'SETTLE' && (focusedPlan.targetTotal <= 0 ? (
                   <div className="py-5 text-center text-[13px] text-zinc-500">
                     此帳期無待繳金額
                   </div>
@@ -1282,9 +1286,10 @@
                       </button>
                     )}
                   </div>
-                )}
+                ))}
 
-                {/* Card Recent Transactions */}
+                {/* Card Recent Transactions Tab */}
+                {cardDetailTab === 'HISTORY' && (
                 <div className="rounded-2xl bg-[#111116] border border-white/[0.08] overflow-hidden">
                   <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center justify-between">
                     <span className="text-[12.5px] font-semibold text-zinc-300">近期紀錄</span>
@@ -1343,6 +1348,7 @@
                     </div>
                   )}
                 </div>
+                )}
               </div>
             </div>
 
@@ -1360,6 +1366,7 @@
                         type="button"
                         onClick={() => openCardDetail(c)}
                         className="relative shrink-0 min-w-[146px] p-3 rounded-2xl border border-white/15 text-left active:scale-95 transition overflow-hidden"
+                        data-card-surface="dark"
                         style={{ background: th.bg }}
                       >
                         <div className="absolute inset-0 pointer-events-none" style={{ background: th.glow }} />
@@ -1380,7 +1387,7 @@
         <BottomSheet
           open={addCardOpen}
           title="新增信用卡"
-          subtitle="設定截數日、到期日與本卡主找數銀行戶口"
+          subtitle="設定截數日、到期日及找數戶口"
           onClose={() => setAddCardOpen(false)}
           footer={
             <button
@@ -1514,6 +1521,7 @@
                     className={`py-2 rounded-xl text-[11px] font-medium border transition ${
                       newCard.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
                     }`}
+                    data-card-surface="dark"
                     style={{ background: t.bg }}
                   >
                     {t.name}
@@ -1523,7 +1531,7 @@
             </div>
 
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1">回贈／用途備註（選填）</label>
+              <label className="text-[12px] text-zinc-400 block mb-1">回贈／用途備註</label>
               <input
                 type="text"
                 placeholder="例如：餐飲 4% 回贈、免年費條件"
@@ -1561,7 +1569,7 @@
                 value={payMode}
                 onChange={setPayMode}
                 options={[
-                  { value: 'MAIN_FLOW', label: '主戶找數（含歸墊）' },
+                  { value: 'MAIN_FLOW', label: '主戶找數' },
                   { value: 'DIRECT', label: '自選單戶直接找數' }
                 ]}
               />
@@ -1692,7 +1700,7 @@
         <BottomSheet
           open={globalSettleOpen}
           title="全信用卡 · 跨戶歸墊轉帳總覽"
-          subtitle="依每張卡的主找數戶口，自動合併同方向之跨行轉帳"
+          subtitle="按主找數戶口合併跨行轉帳"
           onClose={() => setGlobalSettleOpen(false)}
           footer={
             globalTransferPlan.pendingRouteCount > 0 ? (

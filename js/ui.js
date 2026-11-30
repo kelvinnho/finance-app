@@ -1,3 +1,4 @@
+// ui.js · Stage 5 r2
 (function () {
   'use strict';
 
@@ -273,6 +274,26 @@
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
         );
+      case 'sun':
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+          </svg>
+        );
+      case 'moon':
+        return (
+          <svg {...props}>
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        );
       case 'cloud':
         return (
           <svg {...props}>
@@ -414,7 +435,7 @@
         if (hovered && onDragRelease) {
           onDragRelease(hovered);
         }
-        // 若手指離開時沒有停在選項上，保持選單開啟等待從容點選
+        // 若手指離開時沒有停在選項上，保持選單開啟等待從容點擊
       } else {
         const t = e.changedTouches && e.changedTouches[0];
         if (t) {
@@ -495,6 +516,7 @@
       <div
         onTouchStart={handleBackdropDown}
         onMouseDown={handleBackdropDown}
+        data-backdrop="true"
         className="fixed inset-0 z-[65] bg-black/55 backdrop-blur-[2px] anim-fade-in"
       >
         <div
@@ -508,7 +530,7 @@
           <div className="anim-pop-scale rounded-2xl bg-[#18181C]/95 border border-white/15 shadow-2xl overflow-hidden">
             <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between">
               <span className="text-[11px] font-medium text-zinc-400">{title}</span>
-              <span className="text-[10px] text-zinc-500">點選或滑選</span>
+              
             </div>
             <div className="p-1.5 space-y-0.5">
               {items.map((item) => {
@@ -549,6 +571,7 @@
       <div
         onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
         onTouchStart={(e) => { if (e.target === e.currentTarget) onClose(); }}
+        data-backdrop="true"
         className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end justify-center anim-fade-in"
       >
         <div
@@ -853,6 +876,7 @@
           <div
             onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}
             onTouchStart={(e) => { if (e.target === e.currentTarget) close(); }}
+            data-backdrop="true"
             className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-[2px] flex items-end justify-center anim-fade-in"
           >
             <NumericKeypadPanel
@@ -916,15 +940,16 @@
   // ---- Segmented Control ----
   function SegmentedControl({ options, value, onChange, className = '' }) {
     return (
-      <div className={`p-1 rounded-2xl bg-[#141417] border border-white/[0.08] flex items-center gap-1 ${className}`}>
+      <div data-segmented="true" className={`p-1 rounded-2xl bg-[#141417] border border-white/[0.08] flex items-center gap-1 ${className}`}>
         {options.map((opt) => {
           const active = opt.value === value;
           return (
             <button
               key={opt.value}
               type="button"
+              data-seg-active={active ? 'true' : undefined}
               onClick={() => onChange(opt.value)}
-              className={`flex-1 py-2 px-2 rounded-xl text-[13px] font-medium transition whitespace-nowrap ${
+              className={`flex-1 py-2 px-2 rounded-xl text-[13px] font-semibold transition whitespace-nowrap ${
                 active ? 'bg-[#26262C] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -979,7 +1004,7 @@
 
       return confirmAction({
         tone: 'rose',
-        title: '帳戶餘額不足警告',
+        title: '餘額不足提示',
         message: '此操作會令帳戶餘額變為負數，是否仍要繼續入帳？',
         details,
         confirmLabel: '仍要繼續入帳',
@@ -994,6 +1019,7 @@
           <div
             onMouseDown={(e) => { if (e.target === e.currentTarget) closeWith(false); }}
             onTouchStart={(e) => { if (e.target === e.currentTarget) closeWith(false); }}
+            data-backdrop="true"
             className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-sm flex items-center justify-center px-5 anim-fade-in"
           >
             <div className="w-full max-w-[360px] rounded-[24px] bg-[#18181F] border border-white/15 shadow-2xl overflow-hidden anim-pop-scale">
@@ -1124,14 +1150,14 @@
               onClick={exportEmergency}
               className="w-full py-3.5 rounded-2xl bg-white text-black text-[14px] font-semibold"
             >
-              緊急匯出目前帳本 JSON
+              匯出帳本備份 (JSON)
             </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
               className="w-full py-3.5 rounded-2xl bg-white/10 text-zinc-200 text-[14px] font-medium"
             >
-              嘗試重新載入畫面
+              重新載入
             </button>
           </div>
         </div>

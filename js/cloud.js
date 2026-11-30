@@ -1,4 +1,4 @@
-// cloud.js · Stage 5 r1 (GitHub Private Gist Multi-Year Sync + Optional AES-256-GCM E2EE)
+// cloud.js · Stage 5 r2 (GitHub Private Gist Multi-Year Sync + Optional AES-256-GCM E2EE)
 (function () {
   'use strict';
 
@@ -113,7 +113,7 @@
 
   async function deriveAesKey(passphrase, saltBytes) {
     if (!window.crypto || !window.crypto.subtle) {
-      throw new Error('目前瀏覽環境不支援 Web Crypto 加密（需於 HTTPS 網址下使用）');
+      throw new Error('此瀏覽環境不支援加密功能（請於 HTTPS 網址下使用）');
     }
     const enc = new TextEncoder();
     const keyMaterial = await window.crypto.subtle.importKey(
@@ -250,7 +250,7 @@
       throw new Error('GitHub Token 無效或已過期，請重新檢查權限');
     }
     if (res.status === 403) {
-      throw new Error('GitHub Token 權限不足（請確認已勾選 Gists 讀寫權限）');
+      throw new Error('GitHub Token 權限不足（請確認已開啟 Gists 讀寫權限）');
     }
     if (res.status === 404) {
       throw new Error('找不到指定的私有 Gist（請確認 Gist ID 或留空自動尋找）');
