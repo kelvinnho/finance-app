@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Wealth" />
   <meta name="theme-color" content="#F2F4F8" />
-  <!-- Wealth PWA Stage 5 r2 -->
+  <!-- Wealth PWA Stage 5 r3 -->
   <title>Wealth · 個人財務管理</title>
   <link rel="manifest" href="./manifest.json" />
   <script>
@@ -52,6 +52,7 @@
           h = window.innerHeight;
         }
         document.documentElement.style.setProperty('--app-height', h + 'px');
+        document.documentElement.setAttribute('data-standalone-ios', (isIOS && isStandalone) ? 'true' : 'false');
         window.__VIEWPORT_DIAG__ = {
           isIOS: isIOS,
           isStandalone: isStandalone,
@@ -87,6 +88,10 @@
   <style>
     :root {
       --app-height: 100dvh;
+      --safe-top-pad: max(12px, env(safe-area-inset-top));
+    }
+    html[data-standalone-ios="true"] {
+      --safe-top-pad: calc(max(50px, env(safe-area-inset-top)) + 28px);
     }
     html, body {
       margin: 0;
@@ -138,7 +143,7 @@
       overscroll-behavior-y: contain;
     }
     .safe-top {
-      padding-top: max(12px, env(safe-area-inset-top));
+      padding-top: var(--safe-top-pad);
     }
     .safe-bottom-nav {
       padding-bottom: max(10px, calc(env(safe-area-inset-bottom) - 6px));
@@ -167,7 +172,7 @@
     }
 
     /* ===================================================================== */
-    /* STYLE B: CRISP LIGHT THEME ENGINE (Preserves Physical Metallic Cards) */
+    /* STYLE B: CRISP LIGHT THEME ENGINE (100% Module Coverage + Dark Cards) */
     /* ===================================================================== */
     html[data-theme="light"],
     html[data-theme="light"] body,
@@ -177,9 +182,12 @@
       color-scheme: light;
     }
 
-    /* Page canvas & frozen shields */
-    html[data-theme="light"] .bg-black:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+    /* Page canvas, full-screen editor canvas & frozen top shields */
+    html[data-theme="light"] :is(.bg-black, .bg-\[\#0B0B0D\]):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       background-color: #F2F4F8 !important;
+    }
+    html[data-theme="light"] .border-\[\#0B0B0D\] {
+      border-color: #F2F4F8 !important;
     }
 
     /* Translucent Bottom Navigation Bar */
@@ -193,21 +201,32 @@
       background-color: rgba(15, 23, 42, 0.42) !important;
     }
 
-    /* Primary Elevated Cards, Sheets, Popovers & Modals */
+    /* Primary Elevated Cards, Sheets, Amount Strip, Popovers & Modals */
     html[data-theme="light"] :is(
       .bg-\[\#111114\],
       .bg-\[\#111116\],
       .bg-\[\#121215\],
       .bg-\[\#13141A\],
       .bg-\[\#141417\],
+      .bg-\[\#151817\],
       .bg-\[\#16161A\],
+      .bg-\[\#16161B\],
       .bg-\[\#17171D\],
       .bg-\[\#18181C\]\/95,
       .bg-\[\#18181F\],
-      .bg-\[\#191920\]
+      .bg-\[\#191920\],
+      .bg-\[\#24242B\]
     ):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       background-color: #FFFFFF !important;
       box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04) !important;
+    }
+
+    /* Subtle Highlighted Rows & Active Transfer / Rebalance Draft Cards */
+    html[data-theme="light"] .bg-\[\#1B1B23\]:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #F8FAFC !important;
+    }
+    html[data-theme="light"] :is(.bg-\[\#14251F\], .bg-\[\#1B1D24\]):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+      background-color: #ECFDF5 !important;
     }
 
     /* Inset Panels, Inputs, Secondary Tiles & Keypad Keys */
@@ -263,8 +282,8 @@
     html[data-theme="light"] .bg-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) :is(.text-black, .text-zinc-600, .text-zinc-500, span, div, svg) {
       color: #FFFFFF !important;
     }
-    html[data-theme="light"] .bg-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) .text-zinc-600 {
-      color: rgba(255, 255, 255, 0.72) !important;
+    html[data-theme="light"] .bg-white:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) :is(.text-zinc-600, .text-black\/65, .text-black\/70, .text-black\/80) {
+      color: rgba(255, 255, 255, 0.76) !important;
     }
 
     /* Crisp Hairline Borders & Dividers */
@@ -307,16 +326,16 @@
     html[data-theme="light"] .text-zinc-600:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) { color: #94A3B8 !important; }
 
     /* High-Contrast Semantic Accent Text in Light Mode */
-    html[data-theme="light"] :is(.text-emerald-400, .text-emerald-300, .text-emerald-200):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+    html[data-theme="light"] :is(.text-emerald-400, .text-emerald-300, .text-emerald-200, .text-emerald-200\/70, .text-emerald-200\/85, .text-emerald-300\/80, .text-emerald-300\/90):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       color: #059669 !important;
     }
-    html[data-theme="light"] :is(.text-rose-400, .text-rose-300, .text-rose-200, .text-rose-100):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+    html[data-theme="light"] :is(.text-rose-400, .text-rose-300, .text-rose-200, .text-rose-200\/80, .text-rose-200\/90, .text-rose-100):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       color: #DC2626 !important;
     }
-    html[data-theme="light"] :is(.text-amber-400, .text-amber-300, .text-amber-200, .text-amber-200\/90, .text-amber-300\/85):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+    html[data-theme="light"] :is(.text-amber-400, .text-amber-400\/80, .text-amber-300, .text-amber-300\/80, .text-amber-300\/85, .text-amber-300\/90, .text-amber-200, .text-amber-200\/90, .text-amber-100\/70):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       color: #B45309 !important;
     }
-    html[data-theme="light"] :is(.text-sky-400, .text-sky-300, .text-sky-200, .text-sky-200\/90, .text-sky-100):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+    html[data-theme="light"] :is(.text-sky-400, .text-sky-300, .text-sky-200, .text-sky-200\/80, .text-sky-200\/90, .text-sky-100):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       color: #0284C7 !important;
     }
     html[data-theme="light"] :is(.text-violet-300, .text-violet-200):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
@@ -328,8 +347,14 @@
       background-color: #059669 !important;
       color: #FFFFFF !important;
     }
+    html[data-theme="light"] .bg-emerald-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) :is(.text-black, span, svg) {
+      color: #FFFFFF !important;
+    }
     html[data-theme="light"] .bg-sky-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       background-color: #0284C7 !important;
+      color: #FFFFFF !important;
+    }
+    html[data-theme="light"] .bg-sky-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) :is(.text-black, span, svg) {
       color: #FFFFFF !important;
     }
     html[data-theme="light"] .bg-amber-400:not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
@@ -345,7 +370,7 @@
     html[data-theme="light"] :is(.bg-emerald-500\/10, .bg-emerald-500\/15, .bg-emerald-500\/20):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       background-color: rgba(5, 150, 105, 0.11) !important;
     }
-    html[data-theme="light"] :is(.bg-amber-500\/10, .bg-amber-500\/15, .bg-amber-500\/20, .bg-amber-400\/15):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
+    html[data-theme="light"] :is(.bg-amber-500\/10, .bg-amber-500\/15, .bg-amber-500\/20, .bg-amber-400\/15, .bg-amber-400\/20):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
       background-color: rgba(217, 119, 6, 0.12) !important;
     }
     html[data-theme="light"] :is(.bg-rose-500\/10, .bg-rose-500\/15, .bg-rose-500\/20):not([data-card-surface="dark"]):not([data-card-surface="dark"] *) {
@@ -389,22 +414,22 @@
   <script crossorigin src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 
   <!-- Core Store & Cloud Engine (Plain JS, Zero Babel Overhead) -->
-  <script src="./js/store.js?v=2.1-stage5-r2"></script>
-  <script src="./js/cloud.js?v=2.1-stage5-r2"></script>
+  <script src="./js/store.js?v=2.1-stage5-r3"></script>
+  <script src="./js/cloud.js?v=2.1-stage5-r3"></script>
 
   <!-- UI Primitives & Feature Modules -->
-  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.1-stage5-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.1-stage5-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.1-stage5-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.1-stage5-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.1-stage5-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.1-stage5-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.1-stage5-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.1-stage5-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.1-stage5-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.1-stage5-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.1-stage5-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.1-stage5-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.1-stage5-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.1-stage5-r3"></script>
 
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=2.1-stage5-r2').catch(function() {});
+        navigator.serviceWorker.register('./sw.js?v=2.1-stage5-r3').catch(function() {});
       });
     }
   </script>

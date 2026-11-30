@@ -1,4 +1,4 @@
-// ui.js · Stage 5 r2
+// ui.js · Stage 5 r3
 (function () {
   'use strict';
 
@@ -1106,7 +1106,7 @@
     return createPortal(
       <div
         className="fixed left-1/2 -translate-x-1/2 z-[100] px-4 py-2.5 rounded-full bg-white text-black text-[13px] font-semibold shadow-2xl whitespace-nowrap max-w-[90vw] truncate anim-fade-in"
-        style={{ top: 'max(18px, calc(env(safe-area-inset-top) + 10px))' }}
+        style={{ top: 'calc(var(--safe-top-pad) + 6px)' }}
       >
         {message}
       </div>,

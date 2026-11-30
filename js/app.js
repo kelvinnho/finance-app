@@ -1661,16 +1661,16 @@
 
     return (
       <div className="fixed inset-0 flex flex-col bg-black text-white overflow-hidden" style={{ height: 'var(--app-height, 100dvh)' }}>
-        {/* Dedicated Non-Scrolling iOS Status Bar Safe Shield (Prevents Scroll Overlap) */}
-        <div className="shrink-0 w-full bg-black z-30" style={{ height: 'env(safe-area-inset-top)' }} />
+        {/* Dedicated Non-Scrolling iOS Status Bar Safe Shield (Clears iOS Liquid Glass Top Blur) */}
+        <div className="shrink-0 w-full bg-black z-30" style={{ height: 'var(--safe-top-pad)' }} />
 
         <main
           ref={mainScrollRef}
           {...(activeTab === 'ASSETS' && !isAssetDetailFocused ? swipeHandlers : {})}
           className={
             activeTab === 'LEDGER' || activeTab === 'REPORTS'
-              ? 'flex-1 min-h-0 flex flex-col overflow-hidden px-4 pt-2.5 max-w-[480px] w-full mx-auto'
-              : 'app-scroll-main flex-1 overflow-y-auto px-4 pt-2.5 max-w-[480px] w-full mx-auto'
+              ? 'flex-1 min-h-0 flex flex-col overflow-hidden px-4 pt-1 max-w-[480px] w-full mx-auto'
+              : 'app-scroll-main flex-1 overflow-y-auto px-4 pt-1 max-w-[480px] w-full mx-auto'
           }
         >
           {pageTitle && (
