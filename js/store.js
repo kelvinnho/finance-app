@@ -1,9 +1,9 @@
-// store.js · Stage 5 r5 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 5 r6 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 5 r5';
+  const APP_VERSION = 'Stage 5 r6';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -156,12 +156,20 @@
     '💼', '💰', '📈', '🏦', '🛡️', '✨'
   ];
 
+  const DEFAULT_POOL_LIMITS = {
+    pool_liquid: 31500,
+    pool_household: 18000,
+    pool_reserve: 15540,
+    pool_goal: 2500,
+    pool_invest: 2750
+  };
+
   const DEFAULT_POOLS = [
-    { id: 'pool_liquid', name: '日常流動', color: '#34D399', settlementAccountId: null, settlementBalanceId: null, note: '日常飲食、個人消費與生活開支' },
-    { id: 'pool_household', name: '家庭共同', color: '#38BDF8', settlementAccountId: null, settlementBalanceId: null, note: '居家帳單、買菜日用與共同支出' },
-    { id: 'pool_reserve', name: '應急備用', color: '#60A5FA', settlementAccountId: null, settlementBalanceId: null, note: '應急備用金及大額固定開支' },
-    { id: 'pool_goal', name: '專項目標', color: '#FBBF24', settlementAccountId: null, settlementBalanceId: null, note: '旅遊、換車或年度儲蓄專項' },
-    { id: 'pool_invest', name: '投資交割', color: '#A78BFA', settlementAccountId: null, settlementBalanceId: null, note: '券商入金、定期與投資收益' }
+    { id: 'pool_liquid', name: '日常流動', color: '#34D399', monthlyLimit: 31500, settlementAccountId: null, settlementBalanceId: null, note: '日常飲食、個人消費與生活開支' },
+    { id: 'pool_household', name: '家庭共同', color: '#38BDF8', monthlyLimit: 18000, settlementAccountId: null, settlementBalanceId: null, note: '居家帳單、買菜日用與共同支出' },
+    { id: 'pool_reserve', name: '應急備用', color: '#60A5FA', monthlyLimit: 15540, settlementAccountId: null, settlementBalanceId: null, note: '應急備用金及大額固定開支' },
+    { id: 'pool_goal', name: '專項目標', color: '#FBBF24', monthlyLimit: 2500, settlementAccountId: null, settlementBalanceId: null, note: '旅遊、換車或年度儲蓄專項' },
+    { id: 'pool_invest', name: '投資交割', color: '#A78BFA', monthlyLimit: 2750, settlementAccountId: null, settlementBalanceId: null, note: '券商入金、定期與投資收益' }
   ];
 
   const DEFAULT_CATEGORIES = [
@@ -918,10 +926,23 @@
       ? raw.pools
       : JSON.parse(JSON.stringify(DEFAULT_POOLS));
 
-    const migratedPools = rawPools.map((p) => Object.assign(
-      { settlementAccountId: null, settlementBalanceId: null, note: '' },
-      p
-    ));
+    const normalizeMonthlyLimit = (val) => {
+      if (val === '' || val === null || val === undefined) return null;
+      const num = round2(Number(val));
+      return Number.isFinite(num) && num > 0 ? num : null;
+    };
+
+    const migratedPools = rawPools.map((p) => {
+      const hasLimitField = p && Object.prototype.hasOwnProperty.call(p, 'monthlyLimit') && p.monthlyLimit !== undefined;
+      const resolvedLimit = hasLimitField
+        ? normalizeMonthlyLimit(p.monthlyLimit)
+        : (p && Object.prototype.hasOwnProperty.call(DEFAULT_POOL_LIMITS, p.id) ? DEFAULT_POOL_LIMITS[p.id] : null);
+      return Object.assign(
+        { settlementAccountId: null, settlementBalanceId: null, note: '' },
+        p,
+        { monthlyLimit: resolvedLimit }
+      );
+    });
 
     const rawCats = Array.isArray(raw.categories) && raw.categories.length
       ? raw.categories
@@ -3324,13 +3345,16 @@
       return updated;
     },
 
-    // ---- Pools Management (Cross-Account Settlement Attribution) ----
+    // ---- Pools Management (Cross-Account Settlement Attribution & Monthly Budget Limits) ----
     addPool(payload) {
       const draft = cloneState();
+      const rawLim = payload.monthlyLimit;
+      const limNum = rawLim === '' || rawLim === null || rawLim === undefined ? null : round2(Number(rawLim));
       const pool = {
         id: uid('pool'),
         name: (payload.name || '新用途分類').trim(),
         color: payload.color || POOL_COLORS[draft.pools.length % POOL_COLORS.length],
+        monthlyLimit: Number.isFinite(limNum) && limNum > 0 ? limNum : null,
         settlementAccountId: payload.settlementAccountId || null,
         settlementBalanceId: payload.settlementBalanceId || null,
         note: (payload.note || '').trim()
@@ -3348,6 +3372,11 @@
       if (patch.name != null) p.name = patch.name.trim() || p.name;
       if (patch.color != null) p.color = patch.color;
       if (patch.note != null) p.note = patch.note.trim();
+      if ('monthlyLimit' in patch) {
+        const rawLim = patch.monthlyLimit;
+        const limNum = rawLim === '' || rawLim === null || rawLim === undefined ? null : round2(Number(rawLim));
+        p.monthlyLimit = Number.isFinite(limNum) && limNum > 0 ? limNum : null;
+      }
       if ('settlementAccountId' in patch) p.settlementAccountId = patch.settlementAccountId || null;
       if ('settlementBalanceId' in patch) p.settlementBalanceId = patch.settlementBalanceId || null;
       state = draft;

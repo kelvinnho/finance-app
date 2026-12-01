@@ -671,9 +671,10 @@
   function PoolManagerSheet({ open, state, onClose, showToast }) {
     const { Icon, BottomSheet } = window.WealthUI;
     const Store = window.WealthStore;
+    const baseCur = state.meta.baseCurrency || 'MOP';
 
     const [editingId, setEditingId] = useState(null);
-    const [draft, setDraft] = useState({ name: '', color: '#34D399', settlementKey: '', note: '' });
+    const [draft, setDraft] = useState({ name: '', color: '#34D399', monthlyLimit: '', settlementKey: '', note: '' });
 
     const bankBalances = useMemo(() => {
       const list = [];
@@ -695,6 +696,7 @@
       setDraft({
         name: '',
         color: Store.POOL_COLORS[state.pools.length % Store.POOL_COLORS.length],
+        monthlyLimit: '',
         settlementKey: '',
         note: ''
       });
@@ -705,6 +707,7 @@
       setDraft({
         name: p.name,
         color: p.color || '#34D399',
+        monthlyLimit: p.monthlyLimit != null && Number(p.monthlyLimit) > 0 ? String(p.monthlyLimit) : '',
         settlementKey: p.settlementAccountId ? `${p.settlementAccountId}::${p.settlementBalanceId || ''}` : '',
         note: p.note || ''
       });
@@ -715,10 +718,21 @@
         showToast('請輸入用途名稱');
         return;
       }
+      const rawLim = String(draft.monthlyLimit != null ? draft.monthlyLimit : '').trim();
+      let parsedLim = null;
+      if (rawLim !== '') {
+        const n = Number(rawLim);
+        if (!Number.isFinite(n) || n < 0) {
+          showToast('每月理想限值須為 0 或正數');
+          return;
+        }
+        parsedLim = n > 0 ? Store.round2(n) : null;
+      }
       const [accId, balId] = draft.settlementKey ? draft.settlementKey.split('::') : [null, null];
       const payload = {
         name: draft.name.trim(),
         color: draft.color,
+        monthlyLimit: parsedLim,
         note: draft.note.trim(),
         settlementAccountId: accId || null,
         settlementBalanceId: balId || null
@@ -728,7 +742,7 @@
         showToast('已新增用途分類');
       } else if (editingId) {
         Store.updatePool(editingId, payload);
-        showToast('已更新用途及找數設定');
+        showToast('已更新用途、限值及找數設定');
       }
       setEditingId(null);
     };
@@ -747,8 +761,8 @@
     return (
       <BottomSheet
         open={open}
-        title="用途分類與找數戶口"
-        subtitle="為各用途分類綁定預設找數銀行戶口"
+        title="資金池與找數戶口管理"
+        subtitle="設定每月理想限值及預設找數銀行戶口"
         onClose={() => { setEditingId(null); onClose(); }}
         footer={footerContent}
       >
@@ -756,6 +770,7 @@
           <div className="space-y-2.5">
             {state.pools.map((p) => {
               const settleLabel = Store.getPoolSettlementLabel(p.id, state);
+              const hasLimit = Number(p.monthlyLimit || 0) > 0;
               return (
                 <div key={p.id} className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -763,8 +778,17 @@
                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }} />
                       <span className="text-[14px] font-semibold text-white truncate">{p.name}</span>
                     </div>
-                    <div className="text-[11px] text-zinc-400 mt-1 truncate">
-                      找數戶口：<span className={settleLabel ? 'text-emerald-300 font-medium' : 'text-zinc-500'}>{settleLabel || '未綁定'}</span>
+                    <div className="text-[11.5px] text-zinc-400 mt-1 flex items-center flex-wrap gap-x-2 gap-y-0.5 tabular-nums">
+                      <span>
+                        每月限值：
+                        <span className={hasLimit ? 'text-sky-300 font-semibold' : 'text-zinc-500'}>
+                          {hasLimit ? Store.formatMoney(p.monthlyLimit, baseCur) : '不設限'}
+                        </span>
+                      </span>
+                      <span className="text-zinc-600">·</span>
+                      <span className="truncate">
+                        找數戶口：<span className={settleLabel ? 'text-emerald-300 font-medium' : 'text-zinc-500'}>{settleLabel || '未綁定'}</span>
+                      </span>
                     </div>
                     {p.note && <div className="text-[11px] text-zinc-500 mt-0.5 truncate">{p.note}</div>}
                   </div>
@@ -797,11 +821,27 @@
               <label className="text-[12px] text-zinc-400 block mb-1.5">用途名稱</label>
               <input
                 type="text"
-                placeholder="例如：日常開支、家庭共同、旅遊專項"
+                placeholder="例如：資金中樞、家庭日用、自由消費"
                 value={draft.name}
                 onChange={(e) => setDraft((p) => Object.assign({}, p, { name: e.target.value }))}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
               />
+            </div>
+            <div>
+              <label className="text-[12px] text-zinc-400 block mb-1.5">每月理想限值（{baseCur}）</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                placeholder="留空或填 0 表示不設限"
+                value={draft.monthlyLimit}
+                onChange={(e) => setDraft((p) => Object.assign({}, p, { monthlyLimit: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white tabular-nums outline-none"
+              />
+              <p className="text-[11px] text-zinc-500 mt-1">
+                用於「報表 → 收支 → 用途」對比開支進度與超支預警，留空或填 0 代表不設上限。
+              </p>
             </div>
             <div>
               <label className="text-[12px] text-zinc-400 block mb-1.5">綁定預設找數銀行戶口</label>
@@ -1492,9 +1532,9 @@
             className="w-full px-4 py-3.5 flex items-center justify-between text-left active:bg-white/[0.04]"
           >
             <div>
-              <div className="text-[14px] font-medium text-white">用途分類與找數戶口</div>
+              <div className="text-[14px] font-medium text-white">資金池管理與找數戶口</div>
               <div className="text-[11px] text-zinc-500">
-                管理 {state.pools.length} 個用途分類及綁定的找數戶口
+                管理 {state.pools.length} 個資金池的每月限值及找數戶口
               </div>
             </div>
             <Icon name="chevronRight" size={16} className="text-zinc-500 shrink-0" />

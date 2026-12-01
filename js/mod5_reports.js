@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 4 r3 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 5 r6 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -62,6 +62,16 @@
     if (abs >= 10000) return `${(val / 1000).toFixed(0)}k`;
     if (abs >= 1000) return `${(val / 1000).toFixed(1)}k`;
     return `${Math.round(val)}`;
+  }
+
+  function formatNumberOnly(amount, privacy) {
+    if (privacy) return '•••••';
+    const num = Math.abs(Number(amount || 0));
+    const hasDecimal = Math.abs(num - Math.round(num)) > 0.001;
+    return num.toLocaleString('en-US', {
+      minimumFractionDigits: hasDecimal ? 2 : 0,
+      maximumFractionDigits: 2
+    });
   }
 
   function formatSavingsBadge(inc, net, rate) {
@@ -815,12 +825,69 @@
       const topExpCat = Array.from(expCatTotals.values()).sort((a, b) => b.amount - a.amount)[0] || null;
       if (topExpCat) topExpCat.pct = exp > 0 ? Math.round((topExpCat.amount / exp) * 100) : 0;
 
+      // Ensure all budgeted pools (monthlyLimit > 0) also appear in poolSpending even with 0 expenses in period
+      const poolOrderIndex = new Map();
+      (state.pools || []).forEach((pObj, idx) => {
+        poolOrderIndex.set(pObj.id, idx);
+        if (Number(pObj.monthlyLimit || 0) > 0 && !poolMap.has(pObj.id)) {
+          poolMap.set(pObj.id, {
+            id: pObj.id,
+            name: pObj.name,
+            color: pObj.color || '#9CA3AF',
+            amount: 0,
+            count: 0,
+            txs: []
+          });
+        }
+      });
+
+      const calcEffectiveLimit = (rawMonthly) => {
+        const lim = Number(rawMonthly || 0);
+        if (!Number.isFinite(lim) || lim <= 0) return 0;
+        if (cfGranularity === 'YEAR') return Store.round2(lim * 12);
+        if (cfGranularity === 'CUSTOM') return Math.round(lim * (cfWindow.days / 30));
+        return Store.round2(lim);
+      };
+
       const poolSpending = Array.from(poolMap.values())
-        .sort((a, b) => b.amount - a.amount)
-        .map((p) => Object.assign({}, p, {
-          pct: exp > 0 ? Math.round((p.amount / exp) * 100) : 0,
-          txs: p.txs.sort((a, b) => (a.date < b.date ? 1 : -1))
-        }));
+        .sort((a, b) => {
+          if (b.amount !== a.amount) return b.amount - a.amount;
+          const ia = poolOrderIndex.has(a.id) ? poolOrderIndex.get(a.id) : 999;
+          const ib = poolOrderIndex.has(b.id) ? poolOrderIndex.get(b.id) : 999;
+          return ia - ib;
+        })
+        .map((p) => {
+          const pMeta = poolLookup(p.id);
+          const monthlyLimit = pMeta && Number(pMeta.monthlyLimit || 0) > 0 ? Number(pMeta.monthlyLimit) : null;
+          const effectiveLimit = calcEffectiveLimit(monthlyLimit);
+          const hasLimit = effectiveLimit > 0;
+          const pct = exp > 0 ? Math.round((p.amount / exp) * 100) : 0;
+          const usagePct = hasLimit ? (p.amount / effectiveLimit) * 100 : 0;
+          const isOver = hasLimit && p.amount > effectiveLimit;
+          const isWarn = hasLimit && !isOver && usagePct >= 80;
+          const barPct = hasLimit
+            ? Math.min((p.amount / effectiveLimit) * 100, 100)
+            : (p.amount > 0 ? Math.max(2, pct) : 0);
+          const barColor = hasLimit
+            ? (isOver ? '#EF4444' : isWarn ? '#F59E0B' : p.color)
+            : p.color;
+          const diffAmount = hasLimit ? Store.round2(Math.abs(effectiveLimit - p.amount)) : 0;
+
+          return Object.assign({}, p, {
+            pct,
+            monthlyLimit,
+            effectiveLimit,
+            hasLimit,
+            usagePct,
+            usagePctStr: usagePct.toFixed(1),
+            isOver,
+            isWarn,
+            barPct,
+            barColor,
+            diffAmount,
+            txs: p.txs.sort((a, b) => (a.date < b.date ? 1 : -1))
+          });
+        });
 
       return {
         inc,
@@ -844,7 +911,7 @@
           rows: compareRows
         }
       };
-    }, [state, cfWindow, cfTypeTab, compareMode, compareSort]);
+    }, [state, cfGranularity, cfWindow, cfTypeTab, compareMode, compareSort]);
 
     // Adaptive Trend Series + Meaningful Multi-Period Insights (Replaces useless green-circled tiles!)
     const trendData = useMemo(() => {
@@ -1831,41 +1898,125 @@
                 </div>
               )}
 
-              {/* SUB-VIEW 1.4: POOLS */}
+              {/* SUB-VIEW 1.4: POOLS (Budget Progress vs Effective Limit + 3-Tier Warning + No-Limit Fallback) */}
               {cfSubView === 'POOLS' && (
                 <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[13.5px] font-semibold text-white">各用途開支分佈</span>
-                    
+                    <span className="text-[11px] text-zinc-400 tabular-nums whitespace-nowrap">
+                      {cfGranularity === 'YEAR'
+                        ? '年度限值（×12）'
+                        : cfGranularity === 'CUSTOM'
+                        ? `區間限值（${cfWindow.days}天折算）`
+                        : '月度限值對比'}
+                    </span>
                   </div>
                   {cashflowData.poolSpending.length === 0 ? (
                     <div className="py-8 text-center text-[12.5px] text-zinc-500">此區間暫無開支紀錄</div>
                   ) : (
                     <div className="space-y-2.5">
-                      {cashflowData.poolSpending.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => setDetailPool(p)}
-                          className="w-full p-3 rounded-2xl bg-black/40 border border-white/[0.07] space-y-2 text-left active:bg-white/[0.06] transition"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-2 text-white text-[13px] font-semibold min-w-0">
-                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }} />
-                              <span className="truncate">{p.name}</span>
-                              <span className="text-[11px] font-normal text-zinc-500 shrink-0">({p.count}筆)</span>
-                            </span>
-                            <span className="flex items-center gap-1 shrink-0">
-                              <FullMoney amount={p.amount} currency={baseCur} size="sm" className="font-bold text-white" />
-                              <span className="text-[10.5px] text-zinc-400 tabular-nums">({p.pct}%)</span>
-                              <Icon name="chevronRight" size={14} className="text-zinc-500" />
-                            </span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
-                            <div className="h-full rounded-full" style={{ width: `${Math.max(2, p.pct)}%`, background: p.color }} />
-                          </div>
-                        </button>
-                      ))}
+                      {cashflowData.poolSpending.map((p) => {
+                        if (!p.hasLimit) {
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setDetailPool(p)}
+                              className="w-full p-3 rounded-2xl bg-black/40 border border-white/[0.07] space-y-2 text-left active:bg-white/[0.06] transition"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-2 text-white text-[13px] font-semibold min-w-0">
+                                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }} />
+                                  <span className="truncate">{p.name}</span>
+                                  <span className="text-[11px] font-normal text-zinc-500 shrink-0">({p.count}筆)</span>
+                                </span>
+                                <span className="flex items-center gap-1 shrink-0">
+                                  <FullMoney amount={p.amount} currency={baseCur} size="sm" className="font-bold text-white" />
+                                  <span className="text-[10.5px] text-zinc-400 tabular-nums">({p.pct}%)</span>
+                                  <Icon name="chevronRight" size={14} className="text-zinc-500" />
+                                </span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                                <div className="h-full rounded-full" style={{ width: `${Math.max(p.amount > 0 ? 2 : 0, p.pct)}%`, background: p.color }} />
+                              </div>
+                            </button>
+                          );
+                        }
+
+                        const usedText = Store.formatMoney(p.amount, baseCur);
+                        const limitNumText = formatNumberOnly(p.effectiveLimit, state.meta.privacyMode);
+                        const ratioLen = usedText.length + 3 + limitNumText.length;
+                        const amtSizeCls = ratioLen >= 22 ? 'text-[11px]' : ratioLen >= 18 ? 'text-[11.5px]' : 'text-[12.5px]';
+
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setDetailPool(p)}
+                            className={`w-full p-3 rounded-2xl border space-y-2 text-left active:bg-white/[0.06] transition ${
+                              p.isOver
+                                ? 'bg-rose-500/10 border-rose-500/30'
+                                : p.isWarn
+                                ? 'bg-amber-500/10 border-amber-400/25'
+                                : 'bg-black/40 border-white/[0.07]'
+                            }`}
+                          >
+                            {/* Line 1: Pool Name (Count) + Share Tag | Used / Effective Limit > */}
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 flex-1">
+                                <span className="inline-flex items-center gap-1.5 min-w-0">
+                                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }} />
+                                  <span className="text-[13px] font-semibold text-white truncate">{p.name}</span>
+                                  <span className="text-[11px] font-normal text-zinc-500 shrink-0 tabular-nums">({p.count}筆)</span>
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-md bg-white/[0.06] text-[10px] font-medium text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
+                                  佔總開支 {p.pct}%
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
+                                <span className={`tabular-nums whitespace-nowrap font-bold ${amtSizeCls} ${p.isOver ? 'text-rose-400' : 'text-white'}`}>
+                                  {usedText}
+                                  <span className="text-zinc-400 font-normal"> / {limitNumText}</span>
+                                </span>
+                                <Icon name="chevronRight" size={14} className="text-zinc-500 shrink-0" />
+                              </div>
+                            </div>
+
+                            {/* Line 2: 3-Tier Warning Progress Bar */}
+                            <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${p.barPct}%`,
+                                  background: p.barColor
+                                }}
+                              />
+                            </div>
+
+                            {/* Line 3: Usage % | Remaining or Over-Budget Alert */}
+                            <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                              <span className={
+                                p.isOver
+                                  ? 'text-rose-400 font-semibold'
+                                  : p.isWarn
+                                  ? 'text-amber-400 font-semibold'
+                                  : 'text-zinc-400'
+                              }>
+                                使用率 {p.usagePctStr}%
+                              </span>
+                              {p.isOver ? (
+                                <span className="text-rose-400 font-bold whitespace-nowrap">
+                                  已超支 {Store.formatMoney(p.diffAmount, baseCur)}
+                                </span>
+                              ) : (
+                                <span className="text-zinc-400 whitespace-nowrap">
+                                  剩餘 {Store.formatMoney(p.diffAmount, baseCur)}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -2571,21 +2722,31 @@
         <BottomSheet
           open={Boolean(detailPool)}
           title={detailPool ? `${detailPool.name} · ${cfWindow.title}` : '用途開支明細'}
-          subtitle={detailPool ? `共 ${detailPool.count} 筆 · ${Store.formatMoney(detailPool.amount, baseCur)} (${detailPool.pct}%)` : ''}
+          subtitle={detailPool ? (
+            detailPool.hasLimit
+              ? `共 ${detailPool.count} 筆 · ${Store.formatMoney(detailPool.amount, baseCur)} / ${formatNumberOnly(detailPool.effectiveLimit, state.meta.privacyMode)}（使用率 ${detailPool.usagePctStr}%）`
+              : `共 ${detailPool.count} 筆 · ${Store.formatMoney(detailPool.amount, baseCur)} (${detailPool.pct}%)`
+          ) : ''}
           onClose={() => setDetailPool(null)}
         >
           {detailPool && (
-            <div className="rounded-2xl bg-black/45 border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
-              {detailPool.txs.map((t) => (
-                <div key={t.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
-                  <div className="min-w-0">
-                    <div className="text-white font-medium truncate">{t.title}</div>
-                    <div className="text-[11px] text-zinc-500 tabular-nums">{t.date}</div>
+            detailPool.txs.length === 0 ? (
+              <div className="py-8 text-center text-[12.5px] text-zinc-500 rounded-2xl bg-black/45 border border-white/[0.08]">
+                此區間暫無該用途開支紀錄
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-black/45 border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+                {detailPool.txs.map((t) => (
+                  <div key={t.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+                    <div className="min-w-0">
+                      <div className="text-white font-medium truncate">{t.title}</div>
+                      <div className="text-[11px] text-zinc-500 tabular-nums">{t.date}</div>
+                    </div>
+                    <FullMoney amount={t.amount} currency={t.currency} size="sm" className="text-white font-semibold shrink-0" />
                   </div>
-                  <FullMoney amount={t.amount} currency={t.currency} size="sm" className="text-white font-semibold shrink-0" />
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )
           )}
         </BottomSheet>
       </div>
