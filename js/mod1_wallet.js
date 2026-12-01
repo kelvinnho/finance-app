@@ -1,4 +1,4 @@
-// mod1_wallet.js · Stage 5 r4
+// mod1_wallet.js · Stage 5 r5
 (function () {
   'use strict';
 
@@ -550,7 +550,7 @@
                   </span>
                 )}
               </div>
-              <div className="text-[30px] font-bold text-white tabular-nums tracking-tight leading-tight break-all">
+              <div className="text-[28px] font-bold text-white tabular-nums tracking-tight leading-tight whitespace-nowrap overflow-hidden text-ellipsis">
                 {Store.formatMoney(walletTotalBase, state.meta.baseCurrency)}
               </div>
             </div>
@@ -562,7 +562,7 @@
 
             <div className="relative pt-1 grid grid-cols-2 gap-3">
               <div className="min-w-0">
-                <div className="text-[11px] text-zinc-500">可用可用餘額</div>
+                <div className="text-[11px] text-zinc-500">可用餘額</div>
                 <div className="text-[14.5px] font-semibold text-emerald-300 tabular-nums mt-0.5 whitespace-nowrap">
                   {Store.formatMoney(metrics.freeWallet, state.meta.baseCurrency)}
                 </div>
@@ -844,54 +844,66 @@
                     </button>
                   </div>
 
-                  {/* Row 3: Hero Balance + Calibrate Button */}
-                  <div className="relative flex items-end justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCalibDraft({ amount: activeBalance.amount, poolId: activeBalance.poolId || 'pool_liquid' });
-                        setCalibOpen(true);
-                      }}
-                      className="text-left min-w-0 flex-1 active:opacity-80"
-                    >
-                      <div className="text-[11px] text-white/65 mb-0.5">
-                        活期總餘額 ({activeBalance.currency})
-                        {baseEq != null && (
-                          <span className="ml-1.5 text-white/80 tabular-nums">≈ {Store.formatMoney(baseEq, state.meta.baseCurrency)}</span>
-                        )}
-                      </div>
-                      <div className={`text-[31px] font-bold tabular-nums tracking-tight leading-tight break-all ${
-                        activeBalance.amount < 0 ? 'text-rose-300' : 'text-white'
-                      }`}>
-                        {Store.formatMoney(activeBalance.amount, activeBalance.currency)}
-                      </div>
-                    </button>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {(focusedAcc.type === 'BANK' || focusedAcc.type === 'BROKER') && (
+                  {/* Row 3: Full-Width Unbroken Single-Line Hero Balance + Clean Action Pills */}
+                  {(() => {
+                    const heroText = Store.formatMoney(activeBalance.amount, activeBalance.currency);
+                    const heroSizeClass = heroText.length >= 16
+                      ? 'text-[22px]'
+                      : heroText.length >= 13
+                      ? 'text-[26px]'
+                      : 'text-[30px]';
+                    return (
+                      <div className="relative space-y-2.5 pt-0.5">
                         <button
                           type="button"
-                          onClick={openInterestSheet}
-                          className={`px-2.5 py-1.5 rounded-xl border text-[11.5px] font-semibold shrink-0 transition tabular-nums ${
-                            Number(activeBalance.interestApr || 0) > 0
-                              ? 'bg-emerald-400/25 border-emerald-300/50 text-emerald-200'
-                              : 'bg-black/35 border-white/15 text-white/80 active:bg-black/50'
-                          }`}
+                          onClick={() => {
+                            setCalibDraft({ amount: activeBalance.amount, poolId: activeBalance.poolId || 'pool_liquid' });
+                            setCalibOpen(true);
+                          }}
+                          className="block w-full text-left active:opacity-80"
                         >
-                          {Number(activeBalance.interestApr || 0) > 0 ? `計息 ${activeBalance.interestApr}%` : '活期息'}
+                          <div className="flex items-center justify-between gap-2 text-[11.5px] text-white/75 mb-1">
+                            <span className="whitespace-nowrap">活期總餘額 ({activeBalance.currency})</span>
+                            {baseEq != null && (
+                              <span className="text-white/90 font-medium tabular-nums whitespace-nowrap">
+                                ≈ {Store.formatMoney(baseEq, state.meta.baseCurrency)}
+                              </span>
+                            )}
+                          </div>
+                          <div className={`${heroSizeClass} font-bold tabular-nums tracking-tight leading-none whitespace-nowrap overflow-hidden text-ellipsis ${
+                            activeBalance.amount < 0 ? 'text-rose-200' : 'text-white'
+                          }`}>
+                            {heroText}
+                          </div>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCalibDraft({ amount: activeBalance.amount, poolId: activeBalance.poolId || 'pool_liquid' });
-                          setCalibOpen(true);
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/15 text-[11.5px] font-medium text-white/85 shrink-0 active:bg-black/50"
-                      >
-                        調整
-                      </button>
-                    </div>
-                  </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {(focusedAcc.type === 'BANK' || focusedAcc.type === 'BROKER') && (
+                            <button
+                              type="button"
+                              onClick={openInterestSheet}
+                              className={`px-3 py-1.5 rounded-xl border text-[11.5px] font-semibold shrink-0 transition tabular-nums whitespace-nowrap ${
+                                Number(activeBalance.interestApr || 0) > 0
+                                  ? 'bg-black/25 border-white/40 text-white shadow-sm'
+                                  : 'bg-black/25 border-white/20 text-white/85 active:bg-black/40'
+                              }`}
+                            >
+                              {Number(activeBalance.interestApr || 0) > 0 ? `計息 ${activeBalance.interestApr}%` : '活期息'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCalibDraft({ amount: activeBalance.amount, poolId: activeBalance.poolId || 'pool_liquid' });
+                              setCalibOpen(true);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-black/25 border border-white/20 text-[11.5px] font-semibold text-white/90 shrink-0 active:bg-black/40 whitespace-nowrap"
+                          >
+                            調整餘額
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Row 4: Actionable Soft-Lock Bar (One-Tap Rebalance Sheet) OR Dynamic % Strip */}
                   {isCardSoftLocked ? (
@@ -995,22 +1007,26 @@
                     </select>
                   </div>
                   <div>
-                    <label className="text-[11px] text-zinc-400 block mb-1.5">卡面質感</label>
-                    <div className="grid grid-cols-4 gap-2">
-                      {Store.CARD_THEMES.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setEditCardDraft((p) => Object.assign({}, p, { theme: t.id }))}
-                          className={`py-2 rounded-xl text-[11px] font-medium border transition ${
-                            editCardDraft.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
-                          }`}
-                          data-card-surface="dark"
-                          style={{ background: t.bg }}
-                        >
-                          {t.name}
-                        </button>
-                      ))}
+                    <label className="text-[11px] text-zinc-400 block mb-1.5">卡面色彩 ({Store.CARD_THEMES.length} 款)</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {Store.CARD_THEMES.map((t) => {
+                        const sel = editCardDraft.theme === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setEditCardDraft((p) => Object.assign({}, p, { theme: t.id }))}
+                            className={`relative py-2.5 px-2 rounded-xl text-[11.5px] font-semibold border transition flex items-center justify-center gap-1 overflow-hidden ${
+                              sel ? 'border-white text-white ring-2 ring-white/70 scale-[1.02]' : 'border-white/15 text-white/90 active:scale-95'
+                            }`}
+                            data-card-surface="dark"
+                            style={{ background: t.bg }}
+                          >
+                            {sel && <Icon name="check" size={12} strokeWidth={2.8} className="shrink-0" />}
+                            <span className="truncate">{t.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                   <div className="flex gap-2 pt-2">
@@ -1794,22 +1810,26 @@
               </select>
             </div>
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1.5">卡面質感</label>
-              <div className="grid grid-cols-4 gap-2">
-                {Store.CARD_THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setNewAcc((p) => Object.assign({}, p, { theme: t.id }))}
-                    className={`py-2 rounded-xl text-[11px] font-medium border transition ${
-                      newAcc.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
-                    }`}
-                    data-card-surface="dark"
-                    style={{ background: t.bg }}
-                  >
-                    {t.name}
-                  </button>
-                ))}
+              <label className="text-[12px] text-zinc-400 block mb-1.5">卡面色彩 ({Store.CARD_THEMES.length} 款)</label>
+              <div className="grid grid-cols-3 gap-2">
+                {Store.CARD_THEMES.map((t) => {
+                  const sel = newAcc.theme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setNewAcc((p) => Object.assign({}, p, { theme: t.id }))}
+                      className={`relative py-2.5 px-2 rounded-xl text-[11.5px] font-semibold border transition flex items-center justify-center gap-1 overflow-hidden ${
+                        sel ? 'border-white text-white ring-2 ring-white/70 scale-[1.02]' : 'border-white/15 text-white/90 active:scale-95'
+                      }`}
+                      data-card-surface="dark"
+                      style={{ background: t.bg }}
+                    >
+                      {sel && <Icon name="check" size={12} strokeWidth={2.8} className="shrink-0" />}
+                      <span className="truncate">{t.name}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

@@ -204,6 +204,140 @@
     );
   }
 
+  // ---- Reusable Icon (25 Vector + Free Emoji) & 12-Color Picker ----
+  function CategoryIconColorPicker({ icon, color, onChangeIcon, onChangeColor }) {
+    const { Icon, SegmentedControl } = window.WealthUI;
+    const Store = window.WealthStore;
+
+    const isEmojiIcon = typeof icon === 'string' && (icon.startsWith('emoji:') || /[^\x00-\x7F]/.test(icon));
+    const currentEmoji = isEmojiIcon ? (icon.startsWith('emoji:') ? icon.slice(6) : icon) : '';
+    const [mode, setMode] = useState(isEmojiIcon ? 'EMOJI' : 'VECTOR');
+    const [customEmoji, setCustomEmoji] = useState(currentEmoji);
+
+    useEffect(() => {
+      if (isEmojiIcon) {
+        setCustomEmoji(currentEmoji);
+      }
+    }, [icon]);
+
+    const applyCustomEmoji = (raw) => {
+      const trimmed = String(raw || '').trim();
+      setCustomEmoji(trimmed);
+      if (trimmed) {
+        // Take first grapheme/emoji cluster cleanly
+        const chars = Array.from(trimmed);
+        const picked = chars.slice(0, 2).join('');
+        onChangeIcon(`emoji:${picked}`);
+      }
+    };
+
+    return (
+      <div className="space-y-3">
+        <SegmentedControl
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'VECTOR', label: `精選圖示 (${Store.CATEGORY_ICONS.length})` },
+            { value: 'EMOJI', label: '自由 Emoji' }
+          ]}
+        />
+
+        {mode === 'VECTOR' ? (
+          <div className="grid grid-cols-5 gap-1.5">
+            {Store.CATEGORY_ICONS.map((ic) => {
+              const sel = icon === ic.id;
+              return (
+                <button
+                  key={ic.id}
+                  type="button"
+                  onClick={() => onChangeIcon(ic.id)}
+                  className={`py-2 px-1 rounded-xl border flex flex-col items-center gap-1 transition ${
+                    sel
+                      ? 'bg-emerald-400 text-black border-emerald-400 font-bold shadow-sm'
+                      : 'bg-black/45 text-zinc-300 border-white/10 active:bg-white/10'
+                  }`}
+                >
+                  <Icon name={ic.id} size={17} />
+                  <span className="text-[10.5px] leading-none">{ic.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <div>
+              <label className="text-[11px] text-zinc-400 block mb-1">自由輸入任何 Emoji（可用 iPhone 鍵盤挑選）</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="輸入或貼上 Emoji，如 🧋⚽👶"
+                  value={customEmoji}
+                  onChange={(e) => applyCustomEmoji(e.target.value)}
+                  className="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[15px] text-white outline-none"
+                />
+                {currentEmoji && (
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/15"
+                    style={{ background: color + '22' }}
+                  >
+                    <Icon name={icon} size={22} />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-6 gap-1.5">
+              {(Store.CATEGORY_EMOJIS || []).map((em) => {
+                const val = `emoji:${em}`;
+                const sel = icon === val || icon === em;
+                return (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => {
+                      setCustomEmoji(em);
+                      onChangeIcon(val);
+                    }}
+                    className={`h-10 rounded-xl border flex items-center justify-center text-[19px] transition ${
+                      sel
+                        ? 'bg-emerald-400/25 border-emerald-400 scale-105'
+                        : 'bg-black/45 border-white/10 active:bg-white/10'
+                    }`}
+                  >
+                    {em}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div>
+          <label className="text-[11.5px] text-zinc-400 block mb-1.5">識別顏色 ({Store.POOL_COLORS.length} 色)</label>
+          <div className="grid grid-cols-6 gap-2 justify-items-center">
+            {Store.POOL_COLORS.map((col) => {
+              const sel = color === col;
+              return (
+                <button
+                  key={col}
+                  type="button"
+                  onClick={() => onChangeColor(col)}
+                  className={`w-8 h-8 rounded-full border-2 transition flex items-center justify-center ${
+                    sel ? 'border-white scale-110 ring-2 ring-emerald-400/50' : 'border-transparent active:scale-95'
+                  }`}
+                  style={{ background: col }}
+                  aria-label={`顏色 ${col}`}
+                >
+                  {sel && <Icon name="check" size={14} strokeWidth={3} className="text-white" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ---- Settings Sub-Sheet A: Categories & Sub-Categories Full Manager ----
   function CategoryManagerSheet({ open, state, onClose, showToast }) {
     const { Icon, BottomSheet, SegmentedControl } = window.WealthUI;
@@ -212,8 +346,9 @@
     const [catType, setCatType] = useState('EXPENSE');
     const [selectedCatId, setSelectedCatId] = useState(null);
     const [addingCat, setAddingCat] = useState(false);
+    const [editStyleOpen, setEditStyleOpen] = useState(false);
 
-    const [catDraft, setCatDraft] = useState({ name: '', icon: 'tag', color: '#38BDF8', defaultPoolId: 'pool_liquid' });
+    const [catDraft, setCatDraft] = useState({ name: '', icon: 'utensils', color: '#10B981', defaultPoolId: 'pool_liquid' });
     const [newSubName, setNewSubName] = useState('');
     const [newSubPool, setNewSubPool] = useState('');
 
@@ -227,10 +362,11 @@
 
     const startNewCat = () => {
       setSelectedCatId(null);
+      setEditStyleOpen(false);
       setAddingCat(true);
       setCatDraft({
         name: '',
-        icon: catType === 'INCOME' ? 'coins' : 'tag',
+        icon: catType === 'INCOME' ? 'coins' : 'utensils',
         color: Store.POOL_COLORS[list.length % Store.POOL_COLORS.length],
         defaultPoolId: (state.pools[0] && state.pools[0].id) || 'pool_liquid'
       });
@@ -244,6 +380,7 @@
       const created = Store.addCategory(Object.assign({}, catDraft, { type: catType }));
       setAddingCat(false);
       setSelectedCatId(created.id);
+      setEditStyleOpen(false);
       showToast(`已新增分類「${created.name}」`);
     };
 
@@ -273,7 +410,7 @@
           確認新增小類別「{newSubName.trim()}」
         </button>
       ) : (
-        <button type="button" onClick={() => setSelectedCatId(null)} className="w-full py-3 rounded-2xl bg-white text-black text-[14px] font-bold">完成並返回分類列表</button>
+        <button type="button" onClick={() => { setSelectedCatId(null); setEditStyleOpen(false); }} className="w-full py-3 rounded-2xl bg-white text-black text-[14px] font-bold">完成並返回分類列表</button>
       )
     ) : (
       <button type="button" onClick={startNewCat} className="w-full py-3.5 rounded-2xl bg-white text-black text-[15px] font-bold flex items-center justify-center gap-1.5">
@@ -284,9 +421,9 @@
     return (
       <BottomSheet
         open={open}
-        title="分類與用途設定"
-        subtitle="設定各分類的小類及預設用途"
-        onClose={() => { setSelectedCatId(null); setAddingCat(false); onClose(); }}
+        title={addingCat ? '新增分類與圖示' : '分類與用途設定'}
+        subtitle={addingCat ? '自由配搭 25 款精選圖示、Emoji 與識別色' : '設定各分類的圖示、小類及預設用途'}
+        onClose={() => { setSelectedCatId(null); setAddingCat(false); setEditStyleOpen(false); onClose(); }}
         footer={footerContent}
       >
         <div className="space-y-4">
@@ -307,12 +444,12 @@
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => { setSelectedCatId(cat.id); setNewSubName(''); setNewSubPool(''); }}
+                      onClick={() => { setSelectedCatId(cat.id); setEditStyleOpen(false); setNewSubName(''); setNewSubPool(''); }}
                       className="w-full p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-3 text-left active:bg-white/[0.06]"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-white/[0.06] flex items-center justify-center shrink-0" style={{ color: cat.color }}>
-                          <Icon name={cat.icon} size={17} />
+                        <div className="w-10 h-10 rounded-xl bg-white/[0.06] flex items-center justify-center shrink-0" style={{ color: cat.color }}>
+                          <Icon name={cat.icon} size={19} />
                         </div>
                         <div className="min-w-0">
                           <div className="text-[14px] font-semibold text-white truncate">{cat.name}</div>
@@ -336,16 +473,33 @@
 
           {addingCat && (
             <div className="space-y-3.5">
+              {/* Live Icon + Name Preview Pill */}
+              <div className="flex items-center gap-3 p-3 rounded-2xl bg-black/45 border border-white/[0.08]">
+                <div
+                  className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{ background: catDraft.color + '24', color: catDraft.color }}
+                >
+                  <Icon name={catDraft.icon} size={22} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] text-zinc-400">預覽效果</div>
+                  <div className="text-[15px] font-bold text-white truncate">
+                    {catDraft.name.trim() || '新分類名稱'}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="text-[12px] text-zinc-400 block mb-1.5">大類別名稱</label>
                 <input
                   type="text"
-                  placeholder="例如：日常飲食、子女教育"
+                  placeholder="例如：日常飲食、子女教育、咖啡飲品"
                   value={catDraft.name}
                   onChange={(e) => setCatDraft((p) => Object.assign({}, p, { name: e.target.value }))}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
                 />
               </div>
+
               <div>
                 <label className="text-[12px] text-zinc-400 block mb-1.5">預設用途分類</label>
                 <select
@@ -356,62 +510,67 @@
                   {state.pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
-              <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">圖示</label>
-                <div className="grid grid-cols-6 gap-2">
-                  {Store.CATEGORY_ICONS.map((ic) => (
-                    <button
-                      key={ic.id}
-                      type="button"
-                      onClick={() => setCatDraft((p) => Object.assign({}, p, { icon: ic.id }))}
-                      className={`py-2.5 rounded-xl border flex flex-col items-center gap-1 ${
-                        catDraft.icon === ic.id ? 'bg-white text-black border-white' : 'bg-black/50 text-zinc-300 border-white/10'
-                      }`}
-                    >
-                      <Icon name={ic.id} size={16} />
-                      <span className="text-[10px]">{ic.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">識別顏色</label>
-                <div className="flex gap-2.5 flex-wrap">
-                  {Store.POOL_COLORS.map((col) => (
-                    <button
-                      key={col}
-                      type="button"
-                      onClick={() => setCatDraft((p) => Object.assign({}, p, { color: col }))}
-                      className={`w-8 h-8 rounded-full border-2 ${catDraft.color === col ? 'border-white scale-110' : 'border-transparent'}`}
-                      style={{ background: col }}
-                    />
-                  ))}
-                </div>
-              </div>
+
+              <CategoryIconColorPicker
+                icon={catDraft.icon}
+                color={catDraft.color}
+                onChangeIcon={(ic) => setCatDraft((p) => Object.assign({}, p, { icon: ic }))}
+                onChangeColor={(col) => setCatDraft((p) => Object.assign({}, p, { color: col }))}
+              />
             </div>
           )}
 
           {activeCat && (
             <div className="space-y-4">
               <div className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-zinc-300">大類別基本設定</span>
-                  {list.length > 1 && (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ background: (activeCat.color || '#60A5FA') + '24', color: activeCat.color || '#60A5FA' }}
+                    >
+                      <Icon name={activeCat.icon} size={20} />
+                    </div>
+                    <span className="text-[13px] font-semibold text-zinc-200 truncate">大類別基本設定</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`確定刪除大類別「${activeCat.name}」？`)) {
-                          Store.deleteCategory(activeCat.id);
-                          setSelectedCatId(null);
-                          showToast('已刪除分類');
-                        }
-                      }}
-                      className="text-[11px] text-rose-400"
+                      onClick={() => setEditStyleOpen((p) => !p)}
+                      className="px-2.5 py-1 rounded-lg bg-white/10 text-[11.5px] font-semibold text-sky-300"
                     >
-                      刪除大類
+                      {editStyleOpen ? '收起圖示' : '換圖示／顏色'}
                     </button>
-                  )}
+                    {list.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`確定刪除大類別「${activeCat.name}」？`)) {
+                            Store.deleteCategory(activeCat.id);
+                            setSelectedCatId(null);
+                            setEditStyleOpen(false);
+                            showToast('已刪除分類');
+                          }
+                        }}
+                        className="text-[11.5px] text-rose-400"
+                      >
+                        刪除
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {editStyleOpen && (
+                  <div className="pt-2 border-t border-white/[0.08]">
+                    <CategoryIconColorPicker
+                      icon={activeCat.icon}
+                      color={activeCat.color || '#60A5FA'}
+                      onChangeIcon={(ic) => Store.updateCategory(activeCat.id, { icon: ic })}
+                      onChangeColor={(col) => Store.updateCategory(activeCat.id, { color: col })}
+                    />
+                  </div>
+                )}
+
                 <input
                   type="text"
                   value={activeCat.name}
@@ -1370,6 +1529,37 @@
                   >
                     <Icon name={opt.ic} size={13} />
                     <span>{opt.l}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[14px] font-medium text-white">字體大小</div>
+              <div className="text-[11px] text-zinc-500">微調全站文字尺寸，保持佈局完整</div>
+            </div>
+            <div data-segmented="true" className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
+              {[
+                { v: 'normal', l: '標準' },
+                { v: 'large', l: '稍大' }
+              ].map((opt) => {
+                const active = (state.meta.fontScale || 'large') === opt.v;
+                return (
+                  <button
+                    key={opt.v}
+                    type="button"
+                    data-seg-active={active ? 'true' : undefined}
+                    onClick={() => {
+                      Store.setFontScale(opt.v);
+                      showToast(opt.v === 'large' ? '已切換為稍大字體' : '已切換為標準字體');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition ${
+                      active ? 'bg-[#26262C] text-white shadow-sm' : 'text-zinc-400'
+                    }`}
+                  >
+                    {opt.l}
                   </button>
                 );
               })}

@@ -852,7 +852,7 @@
                   <div className="relative flex items-end justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-[11.5px] text-white/70 mb-0.5">{heroLabel}</div>
-                      <div className={`text-[32px] font-bold tabular-nums tracking-tight leading-tight break-all ${
+                      <div className={`text-[28px] font-bold tabular-nums tracking-tight leading-tight whitespace-nowrap overflow-hidden text-ellipsis ${
                         isBilledView ? 'text-white' : isUnbilledView ? 'text-sky-100' : 'text-white'
                       }`}>
                         {Store.formatMoney(heroAmount, focusedCard.currency)}
@@ -1085,22 +1085,26 @@
                 </div>
 
                 <div>
-                  <label className="text-[11px] text-zinc-400 block mb-1.5">卡面質感</label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {Store.CARD_THEMES.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setEditDraft((p) => Object.assign({}, p, { theme: t.id }))}
-                        className={`py-2 rounded-xl text-[11px] font-medium border transition ${
-                          editDraft.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
-                        }`}
-                        data-card-surface="dark"
-                        style={{ background: t.bg }}
-                      >
-                        {t.name}
-                      </button>
-                    ))}
+                  <label className="text-[11px] text-zinc-400 block mb-1.5">卡面色彩 ({Store.CARD_THEMES.length} 款)</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {Store.CARD_THEMES.map((t) => {
+                      const sel = editDraft.theme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setEditDraft((p) => Object.assign({}, p, { theme: t.id }))}
+                          className={`relative py-2.5 px-2 rounded-xl text-[11.5px] font-semibold border transition flex items-center justify-center gap-1 overflow-hidden ${
+                            sel ? 'border-white text-white ring-2 ring-white/70 scale-[1.02]' : 'border-white/15 text-white/90 active:scale-95'
+                          }`}
+                          data-card-surface="dark"
+                          style={{ background: t.bg }}
+                        >
+                          {sel && <Icon name="check" size={12} strokeWidth={2.8} className="shrink-0" />}
+                          <span className="truncate">{t.name}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1511,22 +1515,26 @@
             </div>
 
             <div>
-              <label className="text-[12px] text-zinc-400 block mb-1">卡面質感</label>
-              <div className="grid grid-cols-4 gap-2">
-                {Store.CARD_THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setNewCard((p) => Object.assign({}, p, { theme: t.id }))}
-                    className={`py-2 rounded-xl text-[11px] font-medium border transition ${
-                      newCard.theme === t.id ? 'border-white text-white' : 'border-white/10 text-zinc-300'
-                    }`}
-                    data-card-surface="dark"
-                    style={{ background: t.bg }}
-                  >
-                    {t.name}
-                  </button>
-                ))}
+              <label className="text-[12px] text-zinc-400 block mb-1.5">卡面色彩 ({Store.CARD_THEMES.length} 款)</label>
+              <div className="grid grid-cols-3 gap-2">
+                {Store.CARD_THEMES.map((t) => {
+                  const sel = newCard.theme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setNewCard((p) => Object.assign({}, p, { theme: t.id }))}
+                      className={`relative py-2.5 px-2 rounded-xl text-[11.5px] font-semibold border transition flex items-center justify-center gap-1 overflow-hidden ${
+                        sel ? 'border-white text-white ring-2 ring-white/70 scale-[1.02]' : 'border-white/15 text-white/90 active:scale-95'
+                      }`}
+                      data-card-surface="dark"
+                      style={{ background: t.bg }}
+                    >
+                      {sel && <Icon name="check" size={12} strokeWidth={2.8} className="shrink-0" />}
+                      <span className="truncate">{t.name}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

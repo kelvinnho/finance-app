@@ -1,9 +1,9 @@
-// store.js · Stage 5 r4 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 5 r5 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 5 r4';
+  const APP_VERSION = 'Stage 5 r5';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -17,56 +17,102 @@
 
   const CARD_THEMES = [
     {
-      id: 'obsidian', name: '曜石黑',
-      bg: 'linear-gradient(140deg, #2A2D37 0%, #161820 52%, #0C0D12 100%)',
-      glow: 'radial-gradient(circle at 86% 14%, rgba(226,232,240,0.20) 0%, rgba(148,163,184,0.06) 36%, transparent 68%)',
+      id: 'sapphire', name: '蔚藍晴海',
+      bg: 'linear-gradient(135deg, #3B82F6 0%, #1D4ED8 54%, #1E3A8A 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(191,219,254,0.42) 0%, rgba(96,165,250,0.14) 38%, transparent 70%)',
+      accent: '#93C5FD'
+    },
+    {
+      id: 'teal', name: '湖水青碧',
+      bg: 'linear-gradient(135deg, #14B8A6 0%, #0D9488 52%, #0F766E 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(153,246,228,0.42) 0%, rgba(45,212,191,0.14) 38%, transparent 70%)',
+      accent: '#5EEAD4'
+    },
+    {
+      id: 'emerald', name: '極光翡翠',
+      bg: 'linear-gradient(135deg, #10B981 0%, #059669 54%, #047857 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(167,243,208,0.40) 0%, rgba(52,211,153,0.14) 38%, transparent 70%)',
+      accent: '#6EE7B7'
+    },
+    {
+      id: 'sky', name: '晴空冰藍',
+      bg: 'linear-gradient(135deg, #38BDF8 0%, #0284C7 54%, #0369A1 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(224,242,254,0.44) 0%, rgba(56,189,248,0.15) 38%, transparent 70%)',
+      accent: '#BAE6FD'
+    },
+    {
+      id: 'crimson', name: '紅寶玫紅',
+      bg: 'linear-gradient(135deg, #F43F5E 0%, #E11D48 54%, #9F1239 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(254,205,211,0.40) 0%, rgba(251,113,133,0.14) 38%, transparent 70%)',
+      accent: '#FDA4AF'
+    },
+    {
+      id: 'amber', name: '香檳暖金',
+      bg: 'linear-gradient(135deg, #F59E0B 0%, #D97706 54%, #92400E 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(254,243,199,0.44) 0%, rgba(251,191,36,0.15) 38%, transparent 70%)',
+      accent: '#FDE68A'
+    },
+    {
+      id: 'copper', name: '珊瑚暖橘',
+      bg: 'linear-gradient(135deg, #FB923C 0%, #EA580C 54%, #9A3412 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(255,237,213,0.42) 0%, rgba(251,146,60,0.15) 38%, transparent 70%)',
+      accent: '#FED7AA'
+    },
+    {
+      id: 'rose', name: '櫻花粉釉',
+      bg: 'linear-gradient(135deg, #F472B6 0%, #DB2777 54%, #9D174D 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(252,231,243,0.44) 0%, rgba(244,114,182,0.15) 38%, transparent 70%)',
+      accent: '#FBCFE8'
+    },
+    {
+      id: 'violet', name: '星雲薰紫',
+      bg: 'linear-gradient(135deg, #8B5CF6 0%, #7C3AED 54%, #5B21B6 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(237,233,254,0.42) 0%, rgba(167,139,250,0.15) 38%, transparent 70%)',
+      accent: '#DDD6FE'
+    },
+    {
+      id: 'indigo', name: '皇家靛藍',
+      bg: 'linear-gradient(135deg, #6366F1 0%, #4F46E5 54%, #3730A3 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(224,231,255,0.42) 0%, rgba(129,140,248,0.15) 38%, transparent 70%)',
+      accent: '#C7D2FE'
+    },
+    {
+      id: 'forest', name: '森霧松綠',
+      bg: 'linear-gradient(135deg, #22C55E 0%, #15803D 54%, #14532D 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(220,252,231,0.38) 0%, rgba(74,222,128,0.14) 38%, transparent 70%)',
+      accent: '#86EFAC'
+    },
+    {
+      id: 'aurora', name: '極光幻彩',
+      bg: 'linear-gradient(135deg, #0EA5E9 0%, #6366F1 52%, #8B5CF6 100%)',
+      glow: 'radial-gradient(circle at 84% 14%, rgba(224,242,254,0.46) 0%, rgba(167,139,250,0.18) 40%, transparent 70%)',
+      accent: '#BAE6FD'
+    },
+    {
+      id: 'sunset', name: '暮霞流金',
+      bg: 'linear-gradient(135deg, #F43F5E 0%, #EC4899 48%, #F59E0B 100%)',
+      glow: 'radial-gradient(circle at 84% 14%, rgba(254,243,199,0.48) 0%, rgba(251,113,133,0.16) 40%, transparent 70%)',
+      accent: '#FDE68A'
+    },
+    {
+      id: 'titanium', name: '原色鈦銀',
+      bg: 'linear-gradient(135deg, #64748B 0%, #475569 52%, #334155 100%)',
+      glow: 'radial-gradient(circle at 84% 14%, rgba(248,250,252,0.34) 0%, rgba(203,213,225,0.12) 38%, transparent 70%)',
+      accent: '#F1F5F9'
+    },
+    {
+      id: 'obsidian', name: '曜石石墨',
+      bg: 'linear-gradient(135deg, #3F4454 0%, #272B36 52%, #181B24 100%)',
+      glow: 'radial-gradient(circle at 86% 14%, rgba(226,232,240,0.28) 0%, rgba(148,163,184,0.10) 38%, transparent 70%)',
       accent: '#E2E8F0'
-    },
-    {
-      id: 'titanium', name: '原色鈦',
-      bg: 'linear-gradient(140deg, #51535F 0%, #30323C 48%, #1A1B22 100%)',
-      glow: 'radial-gradient(circle at 84% 16%, rgba(255,255,255,0.24) 0%, rgba(212,212,216,0.08) 38%, transparent 70%)',
-      accent: '#F8FAFC'
-    },
-    {
-      id: 'emerald', name: '極光綠',
-      bg: 'linear-gradient(140deg, #10634B 0%, #0A3C2E 52%, #051D17 100%)',
-      glow: 'radial-gradient(circle at 86% 14%, rgba(52,211,153,0.34) 0%, rgba(16,185,129,0.10) 38%, transparent 70%)',
-      accent: '#34D399'
-    },
-    {
-      id: 'sapphire', name: '深海藍',
-      bg: 'linear-gradient(140deg, #1C4A8A 0%, #112C56 52%, #08152B 100%)',
-      glow: 'radial-gradient(circle at 86% 14%, rgba(96,165,250,0.36) 0%, rgba(56,189,248,0.10) 38%, transparent 70%)',
-      accent: '#60A5FA'
-    },
-    {
-      id: 'amber', name: '香檳金',
-      bg: 'linear-gradient(140deg, #74501B 0%, #442D0D 52%, #1E1305 100%)',
-      glow: 'radial-gradient(circle at 86% 14%, rgba(251,191,36,0.34) 0%, rgba(245,158,11,0.10) 38%, transparent 70%)',
-      accent: '#FBBF24'
-    },
-    {
-      id: 'crimson', name: '酒紅釉',
-      bg: 'linear-gradient(140deg, #7A1F38 0%, #481122 52%, #1F070F 100%)',
-      glow: 'radial-gradient(circle at 86% 14%, rgba(251,113,133,0.34) 0%, rgba(244,63,94,0.10) 38%, transparent 70%)',
-      accent: '#FB7185'
-    },
-    {
-      id: 'violet', name: '星雲紫',
-      bg: 'linear-gradient(140deg, #532B88 0%, #2F1651 52%, #140924 100%)',
-      glow: 'radial-gradient(circle at 86% 14%, rgba(167,139,250,0.36) 0%, rgba(139,92,246,0.10) 38%, transparent 70%)',
-      accent: '#A78BFA'
-    },
-    {
-      id: 'copper', name: '日落銅',
-      bg: 'linear-gradient(140deg, #7D3E1E 0%, #49220F 52%, #200E06 100%)',
-      glow: 'radial-gradient(circle at 86% 14%, rgba(251,146,60,0.34) 0%, rgba(249,115,22,0.10) 38%, transparent 70%)',
-      accent: '#FB923C'
     }
   ];
 
-  const POOL_COLORS = ['#34D399', '#38BDF8', '#60A5FA', '#FBBF24', '#A78BFA', '#FB7185', '#FB923C', '#9CA3AF'];
+  const POOL_COLORS = [
+    '#10B981', '#0EA5E9', '#3B82F6', '#6366F1',
+    '#8B5CF6', '#EC4899', '#F43F5E', '#F97316',
+    '#F59E0B', '#14B8A6', '#84CC16', '#64748B'
+  ];
 
   const INVESTMENT_TYPES = [
     { id: 'FIXED_DEPOSIT', label: '定期存款', shortLabel: '定期', color: '#FBBF24', isTerm: true, theme: 'amber' },
@@ -76,16 +122,38 @@
 
   const CATEGORY_ICONS = [
     { id: 'utensils', label: '飲食' },
+    { id: 'coffee', label: '咖啡' },
+    { id: 'cart', label: '超市' },
     { id: 'car', label: '交通' },
     { id: 'bag', label: '購物' },
     { id: 'home', label: '居家' },
-    { id: 'sparkles', label: '娛樂' },
+    { id: 'baby', label: '親子' },
+    { id: 'book', label: '教育' },
+    { id: 'dumbbell', label: '運動' },
+    { id: 'plane', label: '旅遊' },
     { id: 'heart', label: '醫療' },
+    { id: 'paw', label: '寵物' },
+    { id: 'shirt', label: '服飾' },
+    { id: 'phone', label: '數碼' },
+    { id: 'droplet', label: '水電' },
+    { id: 'sparkles', label: '娛樂' },
+    { id: 'film', label: '影視' },
+    { id: 'music', label: '音樂' },
     { id: 'briefcase', label: '工作' },
     { id: 'gift', label: '禮金' },
-    { id: 'trend', label: '收益' },
+    { id: 'trend', label: '投資' },
+    { id: 'piggy', label: '儲蓄' },
+    { id: 'shield', label: '保險' },
     { id: 'coins', label: '資金' },
     { id: 'tag', label: '其他' }
+  ];
+
+  const CATEGORY_EMOJIS = [
+    '🍜', '☕', '🧋', '🛒', '🍱', '🍰',
+    '🚗', '⛽', '🚇', '✈️', '🏠', '💡',
+    '🛍️', '👕', '📱', '🎬', '⚽', '🏊',
+    '👶', '📚', '🏥', '💊', '🐾', '🎁',
+    '💼', '💰', '📈', '🏦', '🛡️', '✨'
   ];
 
   const DEFAULT_POOLS = [
@@ -279,6 +347,7 @@
         baseCurrency: base,
         privacyMode: false,
         theme: 'light',
+        fontScale: 'large',
         defaultExpenseSource: `ACCOUNT::${accId}::${balId}`,
         fxRates: buildFxMap(base)
       },
@@ -333,6 +402,7 @@
         baseCurrency: base,
         privacyMode: false,
         theme: 'light',
+        fontScale: 'large',
         defaultExpenseSource: 'CARD::card_1::',
         fxRates: buildFxMap(base)
       },
@@ -874,6 +944,7 @@
           baseCurrency: base,
           privacyMode: false,
           theme: 'light',
+          fontScale: 'large',
           defaultExpenseSource: null,
           updatedAt: null,
           revision: 0,
@@ -1059,6 +1130,16 @@
   }
   applyThemeToDOM(state && state.meta && state.meta.theme ? state.meta.theme : 'light');
 
+  const FONT_SCALE_LS_KEY = 'wealth_font_scale_v1';
+  function applyFontScaleToDOM(scale) {
+    const resolved = scale === 'normal' ? 'normal' : 'large';
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-font-scale', resolved);
+    }
+    try { localStorage.setItem(FONT_SCALE_LS_KEY, resolved); } catch (e) {}
+  }
+  applyFontScaleToDOM(state && state.meta && state.meta.fontScale ? state.meta.fontScale : 'large');
+
   const listeners = new Set();
 
   function persist(opts) {
@@ -1132,6 +1213,7 @@
             storageStatus.approxBytes = ser.length * 2;
           } catch (_) {}
           applyThemeToDOM(state.meta && state.meta.theme);
+          applyFontScaleToDOM(state.meta && state.meta.fontScale);
           emit({ source: 'IDB_HYDRATE' });
           return;
         }
@@ -2400,6 +2482,7 @@
     POOL_COLORS,
     INVESTMENT_TYPES,
     CATEGORY_ICONS,
+    CATEGORY_EMOJIS,
     uid,
     todayISO,
     nowTimeHM,
@@ -2454,6 +2537,7 @@
       state = next;
       persist({ bumpTimestamp: false });
       applyThemeToDOM(state.meta && state.meta.theme);
+      applyFontScaleToDOM(state.meta && state.meta.fontScale);
       emit({ source: 'CLOUD_PULL' });
       return state;
     },
@@ -2505,6 +2589,15 @@
       draft.meta.theme = nextMode;
       state = draft;
       applyThemeToDOM(nextMode);
+      notify();
+    },
+
+    setFontScale(scale) {
+      const nextScale = scale === 'normal' ? 'normal' : 'large';
+      const draft = cloneState();
+      draft.meta.fontScale = nextScale;
+      state = draft;
+      applyFontScaleToDOM(nextScale);
       notify();
     },
 

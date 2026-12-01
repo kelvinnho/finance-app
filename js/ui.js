@@ -1,4 +1,4 @@
-// ui.js · Stage 5 r3
+// ui.js · Stage 5 r5
 (function () {
   'use strict';
 
@@ -7,6 +7,18 @@
 
   // ---- Minimal Inline SVG Icons ----
   function Icon({ name, size = 20, className = '', strokeWidth = 1.8 }) {
+    if (typeof name === 'string' && (name.startsWith('emoji:') || /[^\x00-\x7F]/.test(name))) {
+      const em = name.startsWith('emoji:') ? name.slice(6) : name;
+      return (
+        <span
+          aria-hidden="true"
+          className={`inline-flex items-center justify-center leading-none select-none ${className}`}
+          style={{ width: size, height: size, fontSize: Math.max(13, Math.round(size * 0.96)) }}
+        >
+          {em}
+        </span>
+      );
+    }
     const props = {
       width: size,
       height: size,
@@ -321,6 +333,109 @@
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="17 8 12 3 7 8" />
             <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        );
+      case 'coffee':
+        return (
+          <svg {...props}>
+            <path d="M18 8h1a4 4 0 0 1 0 8h-1" />
+            <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" />
+            <line x1="6" y1="2" x2="6" y2="5" />
+            <line x1="10" y1="2" x2="10" y2="5" />
+            <line x1="14" y1="2" x2="14" y2="5" />
+          </svg>
+        );
+      case 'cart':
+        return (
+          <svg {...props}>
+            <circle cx="9" cy="21" r="1" />
+            <circle cx="20" cy="21" r="1" />
+            <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+          </svg>
+        );
+      case 'baby':
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9 12h.01" strokeWidth="2.4" />
+            <path d="M15 12h.01" strokeWidth="2.4" />
+            <path d="M9.5 15.5a3.5 3.5 0 0 0 5 0" />
+            <path d="M12 3c1 1.5 1 3 0 4" />
+          </svg>
+        );
+      case 'book':
+        return (
+          <svg {...props}>
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+        );
+      case 'dumbbell':
+        return (
+          <svg {...props}>
+            <path d="M6.5 6.5v11" />
+            <path d="M17.5 6.5v11" />
+            <path d="M3.5 9v6" />
+            <path d="M20.5 9v6" />
+            <line x1="6.5" y1="12" x2="17.5" y2="12" />
+          </svg>
+        );
+      case 'plane':
+        return (
+          <svg {...props}>
+            <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
+          </svg>
+        );
+      case 'paw':
+        return (
+          <svg {...props}>
+            <circle cx="7" cy="9" r="1.8" />
+            <circle cx="12" cy="6.5" r="1.8" />
+            <circle cx="17" cy="9" r="1.8" />
+            <path d="M7.5 15.5c0-2.5 2-4.5 4.5-4.5s4.5 2 4.5 4.5c0 1.8-1.4 3-3 2.5l-1.5-.5-1.5.5c-1.6.5-3-.7-3-2.5z" />
+          </svg>
+        );
+      case 'shirt':
+        return (
+          <svg {...props}>
+            <path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z" />
+          </svg>
+        );
+      case 'phone':
+        return (
+          <svg {...props}>
+            <rect x="5" y="2" width="14" height="20" rx="2.5" />
+            <line x1="12" y1="18" x2="12.01" y2="18" strokeWidth="2.4" />
+          </svg>
+        );
+      case 'droplet':
+        return (
+          <svg {...props}>
+            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+          </svg>
+        );
+      case 'piggy':
+        return (
+          <svg {...props}>
+            <path d="M19 11c0-3.5-3.1-6-7-6s-7 2.5-7 6c0 2.3 1.3 4.3 3.3 5.3L8 19h2.5l.8-1.8c.2 0 .5.1.7.1s.5 0 .7-.1l.8 1.8H16l-.3-2.7c1.4-.7 2.5-1.9 3-3.3H21v-2h-2z" />
+            <circle cx="9.5" cy="10" r="0.8" fill="currentColor" />
+          </svg>
+        );
+      case 'music':
+        return (
+          <svg {...props}>
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+        );
+      case 'film':
+        return (
+          <svg {...props}>
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <line x1="7" y1="4" x2="7" y2="20" />
+            <line x1="17" y1="4" x2="17" y2="20" />
+            <line x1="2" y1="12" x2="22" y2="12" />
           </svg>
         );
       default:

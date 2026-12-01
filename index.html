@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="light">
+<html lang="zh-Hant" data-theme="light" data-font-scale="large">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Wealth" />
   <meta name="theme-color" content="#F2F4F8" />
-  <!-- Wealth PWA Stage 5 r4 -->
+  <!-- Wealth PWA Stage 5 r5 -->
   <title>Wealth · 個人財務管理</title>
   <link rel="manifest" href="./manifest.json" />
   <script>
@@ -32,6 +32,22 @@
       if (metaTheme) metaTheme.setAttribute('content', mode === 'dark' ? '#000000' : '#F2F4F8');
       var metaBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
       if (metaBar) metaBar.setAttribute('content', mode === 'dark' ? 'black-translucent' : 'default');
+      var fScale = 'large';
+      try {
+        var savedScale = localStorage.getItem('wealth_font_scale_v1');
+        if (savedScale === 'normal' || savedScale === 'large') {
+          fScale = savedScale;
+        } else {
+          var raw2 = localStorage.getItem('wealth_pwa_state_v19');
+          if (raw2) {
+            var p2 = JSON.parse(raw2);
+            if (p2 && p2.meta && (p2.meta.fontScale === 'normal' || p2.meta.fontScale === 'large')) {
+              fScale = p2.meta.fontScale;
+            }
+          }
+        }
+      } catch (e2) {}
+      document.documentElement.setAttribute('data-font-scale', fScale);
     })();
   </script>
   <script>
@@ -397,6 +413,25 @@
     html[data-theme="light"] [data-card-surface="dark"] {
       box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08) !important;
     }
+
+    /* ===================================================================== */
+    /* READABLE FONT SCALE ENGINE (Slightly Larger +1px~1.25px, Zero Breakage) */
+    /* ===================================================================== */
+    html[data-font-scale="large"] .text-\[9\.5px\]  { font-size: 10.5px !important; }
+    html[data-font-scale="large"] .text-\[10px\]    { font-size: 11px !important; }
+    html[data-font-scale="large"] .text-\[10\.5px\] { font-size: 11.5px !important; }
+    html[data-font-scale="large"] .text-\[11px\]    { font-size: 12.25px !important; }
+    html[data-font-scale="large"] .text-\[11\.5px\] { font-size: 12.75px !important; }
+    html[data-font-scale="large"] .text-\[12px\]    { font-size: 13.25px !important; }
+    html[data-font-scale="large"] .text-\[12\.5px\] { font-size: 13.75px !important; }
+    html[data-font-scale="large"] .text-\[13px\]    { font-size: 14.25px !important; }
+    html[data-font-scale="large"] .text-\[13\.5px\] { font-size: 14.75px !important; }
+    html[data-font-scale="large"] .text-\[14px\]    { font-size: 15.25px !important; }
+    html[data-font-scale="large"] .text-\[14\.5px\] { font-size: 15.75px !important; }
+    html[data-font-scale="large"] .text-\[15px\]    { font-size: 16.25px !important; }
+    html[data-font-scale="large"] .text-\[15\.5px\] { font-size: 16.5px !important; }
+    html[data-font-scale="large"] .text-\[16px\]    { font-size: 17px !important; }
+    html[data-font-scale="large"] nav .text-\[10px\] { font-size: 11px !important; }
   </style>
 </head>
 <body>
@@ -414,22 +449,22 @@
   <script crossorigin src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 
   <!-- Core Store & Cloud Engine (Plain JS, Zero Babel Overhead) -->
-  <script src="./js/store.js?v=2.1-stage5-r4"></script>
-  <script src="./js/cloud.js?v=2.1-stage5-r4"></script>
+  <script src="./js/store.js?v=2.1-stage5-r5"></script>
+  <script src="./js/cloud.js?v=2.1-stage5-r5"></script>
 
   <!-- UI Primitives & Feature Modules -->
-  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.1-stage5-r4"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.1-stage5-r4"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.1-stage5-r4"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.1-stage5-r4"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.1-stage5-r4"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.1-stage5-r4"></script>
-  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.1-stage5-r4"></script>
+  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.1-stage5-r5"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.1-stage5-r5"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.1-stage5-r5"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.1-stage5-r5"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.1-stage5-r5"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.1-stage5-r5"></script>
+  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.1-stage5-r5"></script>
 
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=2.1-stage5-r4').catch(function() {});
+        navigator.serviceWorker.register('./sw.js?v=2.1-stage5-r5').catch(function() {});
       });
     }
   </script>
