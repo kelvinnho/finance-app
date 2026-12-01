@@ -1647,7 +1647,7 @@
     );
   }
 
-  // ---- Salary Split Drawer (Dual Tabs: Execute & Full CRUD Management) ----
+  // ---- Salary Split Drawer (Dual Tabs: Execute & Full CRUD Management + Cross-Currency / Same-Bank FX) ----
   function SplitRulesSheet({ open, state, onClose, showToast }) {
     const { Icon, BottomSheet, NumericInput, SegmentedControl, useConfirm } = window.WealthUI;
     const { confirmDeductions } = useConfirm();
@@ -1657,27 +1657,54 @@
     const [tab, setTab] = useState('RUN');
     const [checkedMap, setCheckedMap] = useState({});
     const [amountMap, setAmountMap] = useState({});
+    const [settledMap, setSettledMap] = useState({});
+    const [manualSettledMap, setManualSettledMap] = useState({});
 
     const [editingId, setEditingId] = useState(null);
     const [draft, setDraft] = useState({
       name: '',
       type: 'TRANSFER',
       amount: 5000,
+      settledAmount: null,
       fromKey: '',
       toKey: '',
       poolId: 'pool_reserve'
     });
 
+    const findOpt = (accId, balId) => {
+      if (!accId) return null;
+      return bankOpts.find((o) => o.accountId === accId && (!balId || o.balanceId === balId))
+        || bankOpts.find((o) => o.accountId === accId)
+        || null;
+    };
+
+    const getRuleCurrencies = (rule) => {
+      const fromOpt = findOpt(rule.fromAccountId, rule.fromBalanceId);
+      const toOpt = findOpt(rule.toAccountId, rule.toBalanceId);
+      const fromCur = (fromOpt && fromOpt.currency) || rule.currency || state.meta.baseCurrency;
+      const toCur = (toOpt && toOpt.currency) || rule.toCurrency || fromCur;
+      return { fromOpt, toOpt, fromCur, toCur, isFx: rule.type === 'TRANSFER' && fromCur !== toCur };
+    };
+
     useEffect(() => {
       if (!open) return;
       const nextChecked = {};
       const nextAmt = {};
+      const nextSettled = {};
       (state.splitRules || []).forEach((r) => {
         nextChecked[r.id] = r.enabled !== false;
         nextAmt[r.id] = r.amount;
+        const { fromCur, toCur, isFx } = getRuleCurrencies(r);
+        if (isFx) {
+          nextSettled[r.id] = r.settledAmount != null && Number(r.settledAmount) > 0
+            ? r.settledAmount
+            : Store.convertBetweenCurrencies(r.amount, fromCur, toCur, state);
+        }
       });
       setCheckedMap(nextChecked);
       setAmountMap(nextAmt);
+      setSettledMap(nextSettled);
+      setManualSettledMap({});
       if (bankOpts.length > 0 && !draft.fromKey) {
         setDraft((p) => Object.assign({}, p, {
           fromKey: bankOpts[0].key,
@@ -1700,6 +1727,7 @@
         name: '',
         type: 'TRANSFER',
         amount: 3000,
+        settledAmount: null,
         fromKey: bankOpts[0] ? bankOpts[0].key : '',
         toKey: (bankOpts[1] || bankOpts[0]) ? (bankOpts[1] || bankOpts[0]).key : '',
         poolId: 'pool_reserve'
@@ -1712,6 +1740,7 @@
         name: rule.name,
         type: rule.type,
         amount: rule.amount,
+        settledAmount: rule.settledAmount != null ? rule.settledAmount : null,
         fromKey: rule.fromAccountId ? `ACCOUNT::${rule.fromAccountId}::${rule.fromBalanceId || ''}` : (bankOpts[0]?.key || ''),
         toKey: rule.toAccountId ? `ACCOUNT::${rule.toAccountId}::${rule.toBalanceId || ''}` : (bankOpts[0]?.key || ''),
         poolId: rule.poolId || 'pool_liquid'
@@ -1725,11 +1754,18 @@
       }
       const fromP = parseKey(draft.fromKey);
       const toP = parseKey(draft.toKey);
+      if (draft.type === 'TRANSFER' && draft.fromKey === draft.toKey) {
+        showToast('來源與目標帳戶／幣種不可相同');
+        return;
+      }
+      const isFx = draft.type === 'TRANSFER' && fromP.currency !== toP.currency;
       const payload = {
         name: draft.name.trim(),
         type: draft.type,
         amount: Number(draft.amount || 0),
         currency: draft.type === 'INCOME' ? toP.currency : fromP.currency,
+        toCurrency: isFx ? toP.currency : null,
+        settledAmount: isFx && draft.settledAmount != null && Number(draft.settledAmount) > 0 ? Number(draft.settledAmount) : null,
         fromAccountId: draft.type === 'INCOME' ? null : fromP.accountId,
         fromBalanceId: draft.type === 'INCOME' ? null : fromP.balanceId,
         toAccountId: draft.type === 'EXPENSE' ? null : toP.accountId,
@@ -1754,32 +1790,49 @@
         return;
       }
       const simEvents = [];
+      const execList = [];
       selectedToRun.forEach((r) => {
         const amt = Math.abs(Store.round2(amountMap[r.id] != null ? amountMap[r.id] : r.amount));
         if (amt <= 0) return;
+        const { fromCur, toCur, isFx } = getRuleCurrencies(r);
+        const toAmt = isFx
+          ? Math.abs(Store.round2(
+              settledMap[r.id] != null
+                ? settledMap[r.id]
+                : Store.convertBetweenCurrencies(amt, fromCur, toCur, state)
+            ))
+          : amt;
+
         if (r.type === 'INCOME' && r.toAccountId) {
           simEvents.push({ accountId: r.toAccountId, balanceId: r.toBalanceId, delta: amt });
         } else if (r.type === 'EXPENSE' && r.fromAccountId) {
           simEvents.push({ accountId: r.fromAccountId, balanceId: r.fromBalanceId, delta: -amt });
         } else if (r.type === 'TRANSFER') {
           if (r.fromAccountId) simEvents.push({ accountId: r.fromAccountId, balanceId: r.fromBalanceId, delta: -amt });
-          if (r.toAccountId) simEvents.push({ accountId: r.toAccountId, balanceId: r.toBalanceId, delta: amt });
+          if (r.toAccountId) simEvents.push({ accountId: r.toAccountId, balanceId: r.toBalanceId, delta: toAmt });
         }
+        execList.push({ ruleId: r.id, amount: amt, settledAmount: isFx ? toAmt : amt });
       });
       const ok = await confirmDeductions(simEvents);
       if (!ok) return;
 
-      const count = Store.executeSplitRules(
-        selectedToRun.map((r) => ({ ruleId: r.id, amount: amountMap[r.id] }))
-      );
+      const count = Store.executeSplitRules(execList);
       onClose();
       showToast(`已完成批次分流（${count} 筆入帳）`);
     };
 
     const getAccLabel = (accId, balId) => {
-      const found = bankOpts.find((o) => o.accountId === accId && (!balId || o.balanceId === balId));
+      const found = findOpt(accId, balId);
       return found ? found.label : '未指定';
     };
+
+    const draftFromP = parseKey(draft.fromKey);
+    const draftToP = parseKey(draft.toKey);
+    const draftIsFx = draft.type === 'TRANSFER' && draftFromP.currency !== draftToP.currency;
+    const draftAutoToAmt = draftIsFx
+      ? Store.convertBetweenCurrencies(draft.amount || 0, draftFromP.currency, draftToP.currency, state)
+      : (draft.amount || 0);
+    const draftDisplayToAmt = draftIsFx && draft.settledAmount != null ? draft.settledAmount : draftAutoToAmt;
 
     const footerContent = tab === 'RUN' ? (
       <button
@@ -1821,7 +1874,7 @@
       <BottomSheet
         open={open}
         title="月度發薪分流"
-        subtitle="批次入帳及固定轉帳"
+        subtitle="批次入帳、固定轉帳及跨幣種兌換"
         onClose={onClose}
         footer={footerContent}
       >
@@ -1851,11 +1904,17 @@
               ) : (
                 state.splitRules.map((rule) => {
                   const isChecked = Boolean(checkedMap[rule.id]);
+                  const { fromCur, toCur, isFx } = getRuleCurrencies(rule);
+                  const curAmt = amountMap[rule.id] != null ? amountMap[rule.id] : rule.amount;
+                  const curToAmt = isFx
+                    ? (settledMap[rule.id] != null ? settledMap[rule.id] : Store.convertBetweenCurrencies(curAmt, fromCur, toCur, state))
+                    : curAmt;
                   const dirText = rule.type === 'INCOME'
                     ? `入帳 ➔ ${getAccLabel(rule.toAccountId, rule.toBalanceId)}`
                     : rule.type === 'EXPENSE'
                     ? `扣款 ➔ ${getAccLabel(rule.fromAccountId, rule.fromBalanceId)}`
                     : `${getAccLabel(rule.fromAccountId, rule.fromBalanceId)} ➔ ${getAccLabel(rule.toAccountId, rule.toBalanceId)}`;
+
                   return (
                     <div
                       key={rule.id}
@@ -1875,18 +1934,66 @@
                             {isChecked && <Icon name="check" size={13} strokeWidth={2.5} />}
                           </span>
                           <div className="min-w-0">
-                            <div className="text-[14px] font-semibold text-white truncate">{rule.name}</div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[14px] font-semibold text-white truncate">{rule.name}</span>
+                              {isFx && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold shrink-0">
+                                  {fromCur}➔{toCur}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-zinc-400 truncate mt-0.5">{dirText}</div>
                           </div>
                         </button>
                       </div>
+
                       <NumericInput
                         size="sm"
-                        value={amountMap[rule.id] != null ? amountMap[rule.id] : rule.amount}
-                        currency={rule.currency}
-                        label={`調整「${rule.name}」本次金額`}
-                        onChange={(val) => setAmountMap((p) => Object.assign({}, p, { [rule.id]: val }))}
+                        value={curAmt}
+                        currency={rule.type === 'INCOME' ? toCur : fromCur}
+                        label={`調整「${rule.name}」${isFx ? '扣款' : '本次'}金額 (${rule.type === 'INCOME' ? toCur : fromCur})`}
+                        onChange={(val) => {
+                          setAmountMap((p) => Object.assign({}, p, { [rule.id]: val }));
+                          if (isFx && !manualSettledMap[rule.id]) {
+                            const conv = Store.convertBetweenCurrencies(val, fromCur, toCur, state);
+                            setSettledMap((p) => Object.assign({}, p, { [rule.id]: conv }));
+                          }
+                        }}
                       />
+
+                      {isFx && (
+                        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/25 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-amber-300 font-semibold">
+                              實收折算 ({toCur}) · 1 {fromCur} ≈ {curAmt > 0 ? (curToAmt / curAmt).toFixed(4) : '-'} {toCur}
+                            </span>
+                            {manualSettledMap[rule.id] && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const conv = Store.convertBetweenCurrencies(curAmt, fromCur, toCur, state);
+                                  setSettledMap((p) => Object.assign({}, p, { [rule.id]: conv }));
+                                  setManualSettledMap((p) => Object.assign({}, p, { [rule.id]: false }));
+                                }}
+                                className="text-sky-300 underline shrink-0"
+                              >
+                                按匯率重算
+                              </button>
+                            )}
+                          </div>
+                          <NumericInput
+                            size="sm"
+                            value={curToAmt}
+                            currency={toCur}
+                            label={`微調「${rule.name}」實收金額 (${toCur})`}
+                            onChange={(val) => {
+                              setSettledMap((p) => Object.assign({}, p, { [rule.id]: val }));
+                              setManualSettledMap((p) => Object.assign({}, p, { [rule.id]: true }));
+                            }}
+                            className="!text-emerald-400"
+                          />
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -1898,20 +2005,34 @@
             <div className="space-y-2.5">
               {(state.splitRules || []).length === 0 ? (
                 <div className="py-8 text-center text-[13px] text-zinc-500">
-                  點擊下方「新增分流項目」建立常用入帳或轉撥流程。
+                  點擊下方「新增分流項目」建立常用入帳、轉帳或外幣兌換流程。
                 </div>
               ) : (
                 state.splitRules.map((rule) => {
-                  const badge = rule.type === 'INCOME' ? '收入入帳' : rule.type === 'EXPENSE' ? '固定支出' : '帳戶轉撥';
+                  const { fromCur, toCur, isFx } = getRuleCurrencies(rule);
+                  const badge = rule.type === 'INCOME'
+                    ? '收入入帳'
+                    : rule.type === 'EXPENSE'
+                    ? '固定支出'
+                    : (isFx ? '外幣轉撥' : '帳戶轉撥');
+                  const estTo = isFx
+                    ? (rule.settledAmount != null ? rule.settledAmount : Store.convertBetweenCurrencies(rule.amount, fromCur, toCur, state))
+                    : null;
                   return (
                     <div key={rule.id} className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-md bg-white/10 text-[10px] text-zinc-300 shrink-0">{badge}</span>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] shrink-0 ${
+                            isFx ? 'bg-amber-500/20 text-amber-300 font-semibold' : 'bg-white/10 text-zinc-300'
+                          }`}>
+                            {badge}
+                          </span>
                           <span className="text-[14px] font-semibold text-white truncate">{rule.name}</span>
                         </div>
-                        <div className="text-[12px] text-zinc-400 tabular-nums mt-1">
-                          {Store.formatMoney(rule.amount, rule.currency)}
+                        <div className="text-[12px] text-zinc-400 tabular-nums mt-1 truncate">
+                          {isFx
+                            ? `${Store.formatMoney(rule.amount, fromCur)} ➔ ${Store.formatMoney(estTo, toCur)}`
+                            : Store.formatMoney(rule.amount, rule.type === 'INCOME' ? toCur : fromCur)}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1946,7 +2067,7 @@
                 <label className="text-[12px] text-zinc-400 block mb-1.5">項目名稱</label>
                 <input
                   type="text"
-                  placeholder="例如：薪資入帳、儲蓄撥款"
+                  placeholder="例如：薪資入帳、儲蓄撥款、換美金入金"
                   value={draft.name}
                   onChange={(e) => setDraft((p) => Object.assign({}, p, { name: e.target.value }))}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
@@ -1958,13 +2079,13 @@
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { v: 'INCOME', l: '收入入帳' },
-                    { v: 'TRANSFER', l: '帳戶轉撥' },
+                    { v: 'TRANSFER', l: '轉撥／兌換' },
                     { v: 'EXPENSE', l: '固定支出' }
                   ].map((o) => (
                     <button
                       key={o.v}
                       type="button"
-                      onClick={() => setDraft((p) => Object.assign({}, p, { type: o.v }))}
+                      onClick={() => setDraft((p) => Object.assign({}, p, { type: o.v, settledAmount: null }))}
                       className={`py-2.5 rounded-xl text-[13px] font-semibold border ${
                         draft.type === o.v ? 'bg-white text-black border-white' : 'bg-black/50 text-zinc-300 border-white/10'
                       }`}
@@ -1975,23 +2096,12 @@
                 </div>
               </div>
 
-              <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">預設金額</label>
-                <NumericInput
-                  value={draft.amount}
-                  currency={parseKey(draft.type === 'INCOME' ? draft.toKey : draft.fromKey).currency}
-                  label="設定分流金額"
-                  quickAdds={[1000, 5000, 10000]}
-                  onChange={(val) => setDraft((p) => Object.assign({}, p, { amount: val }))}
-                />
-              </div>
-
               {draft.type !== 'INCOME' && (
                 <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1.5">來源扣款帳戶</label>
+                  <label className="text-[12px] text-zinc-400 block mb-1.5">來源扣款帳戶（含各幣種）</label>
                   <select
                     value={draft.fromKey}
-                    onChange={(e) => setDraft((p) => Object.assign({}, p, { fromKey: e.target.value }))}
+                    onChange={(e) => setDraft((p) => Object.assign({}, p, { fromKey: e.target.value, settledAmount: null }))}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
                   >
                     {bankOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
@@ -2003,7 +2113,7 @@
                 <div className="flex justify-center">
                   <button
                     type="button"
-                    onClick={() => setDraft((p) => Object.assign({}, p, { fromKey: p.toKey, toKey: p.fromKey }))}
+                    onClick={() => setDraft((p) => Object.assign({}, p, { fromKey: p.toKey, toKey: p.fromKey, settledAmount: null }))}
                     className="px-3.5 py-1.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-[12px] text-emerald-300 flex items-center gap-1.5"
                   >
                     <Icon name="swap" size={14} /> 對調轉出 / 轉入方向
@@ -2013,14 +2123,59 @@
 
               {draft.type !== 'EXPENSE' && (
                 <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1.5">目標入帳帳戶</label>
+                  <label className="text-[12px] text-zinc-400 block mb-1.5">目標入帳帳戶（可選同行其他幣種）</label>
                   <select
                     value={draft.toKey}
-                    onChange={(e) => setDraft((p) => Object.assign({}, p, { toKey: e.target.value }))}
+                    onChange={(e) => setDraft((p) => Object.assign({}, p, { toKey: e.target.value, settledAmount: null }))}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
                   >
                     {bankOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
                   </select>
+                </div>
+              )}
+
+              <div>
+                <label className="text-[12px] text-zinc-400 block mb-1.5">
+                  {draftIsFx ? `來源扣款金額 (${draftFromP.currency})` : '預設金額'}
+                </label>
+                <NumericInput
+                  value={draft.amount}
+                  currency={draft.type === 'INCOME' ? draftToP.currency : draftFromP.currency}
+                  label="設定分流金額"
+                  quickAdds={[1000, 5000, 10000]}
+                  onChange={(val) => setDraft((p) => Object.assign({}, p, { amount: val, settledAmount: null }))}
+                />
+              </div>
+
+              {draftIsFx && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-400/25 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                    <span className="font-semibold text-amber-300">
+                      跨幣種折算 ({draftFromP.currency} ➔ {draftToP.currency})
+                    </span>
+                    {draft.settledAmount != null ? (
+                      <button
+                        type="button"
+                        onClick={() => setDraft((p) => Object.assign({}, p, { settledAmount: null }))}
+                        className="text-sky-300 underline"
+                      >
+                        改回自動匯率
+                      </button>
+                    ) : (
+                      <span className="text-zinc-400">依匯率表自動折算</span>
+                    )}
+                  </div>
+                  <NumericInput
+                    size="sm"
+                    value={draftDisplayToAmt}
+                    currency={draftToP.currency}
+                    label={`自訂轉入實收金額 (${draftToP.currency})`}
+                    onChange={(val) => setDraft((p) => Object.assign({}, p, { settledAmount: val }))}
+                    className="!text-emerald-400"
+                  />
+                  <div className="text-[11px] text-zinc-400 tabular-nums">
+                    匯率預覽：1 {draftFromP.currency} ≈ {draft.amount > 0 ? (draftDisplayToAmt / draft.amount).toFixed(4) : '-'} {draftToP.currency}（執行時仍可按當日銀行報價微調）
+                  </div>
                 </div>
               )}
 

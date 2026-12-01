@@ -1,9 +1,9 @@
-// store.js · Stage 5 r3 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 5 r4 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 5 r3';
+  const APP_VERSION = 'Stage 5 r4';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -236,6 +236,22 @@
     const num = Number(n);
     if (!Number.isFinite(num)) return 0;
     return Math.round(num * 100) / 100;
+  }
+
+  function round4(n) {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return 0;
+    return Math.round(num * 10000) / 10000;
+  }
+
+  function daysBetweenISO(fromISO, toISO) {
+    if (!fromISO || !toISO) return 0;
+    const p1 = String(fromISO).split('-').map(Number);
+    const p2 = String(toISO).split('-').map(Number);
+    if (p1.length !== 3 || p2.length !== 3 || !p1[0] || !p2[0]) return 0;
+    const d1 = new Date(p1[0], p1[1] - 1, p1[2]);
+    const d2 = new Date(p2[0], p2[1] - 1, p2[2]);
+    return Math.round((d2.getTime() - d1.getTime()) / 86400000);
   }
 
   function buildFxMap(baseCurrency) {
@@ -868,7 +884,13 @@
       ),
       pools: migratedPools,
       categories: migratedCats,
-      accounts: Array.isArray(raw.accounts) ? raw.accounts : [],
+      accounts: Array.isArray(raw.accounts) ? raw.accounts.map((acc) => Object.assign({}, acc, {
+        balances: Array.isArray(acc.balances) ? acc.balances.map((b) => Object.assign(
+          { interestApr: 0, interestMode: 'ACCRUE', accruedInterest: 0, lastInterestDate: null },
+          b
+        )) : [],
+        allocations: Array.isArray(acc.allocations) ? acc.allocations : []
+      })) : [],
       cards: Array.isArray(raw.cards) ? raw.cards.map((c) => Object.assign(
         { last4: '', currency: base, creditLimit: 50000, statementDay: 15, dueDay: 5, unbilled: 0, billed: 0, theme: 'titanium', autoPayAccountId: null, autoPayBalanceId: null, note: '' },
         c
@@ -2350,6 +2372,26 @@
     };
   }
 
+  function getDailySavingsInterest(bal) {
+    const apr = Math.max(0, Number((bal && bal.interestApr) || 0));
+    const amt = Math.max(0, round2((bal && bal.amount) || 0));
+    const dailyRaw = apr > 0 && amt > 0 ? round4(amt * (apr / 100) / 365) : 0;
+    const monthlyEst = apr > 0 && amt > 0 ? round2(amt * (apr / 100) * (30 / 365)) : 0;
+    const annualEst = apr > 0 && amt > 0 ? round2(amt * (apr / 100)) : 0;
+    return {
+      enabled: apr > 0,
+      apr,
+      mode: (bal && bal.interestMode) === 'DAILY_AUTO' ? 'DAILY_AUTO' : 'ACCRUE',
+      dailyAmount: round2(dailyRaw),
+      dailyExact: dailyRaw,
+      monthlyEst,
+      annualEst,
+      accrued: round2((bal && bal.accruedInterest) || 0),
+      accruedExact: round4((bal && bal.accruedInterest) || 0),
+      lastDate: (bal && bal.lastInterestDate) || null
+    };
+  }
+
   const WealthStore = {
     APP_VERSION,
     SCHEMA_VERSION,
@@ -2364,6 +2406,8 @@
     round2,
     getCurrencySymbol,
     convertToBase,
+    convertBetweenCurrencies,
+    getDailySavingsInterest,
     formatMoney,
     resolveEffectivePoolId,
     getPoolSettlementLabel,
@@ -2494,7 +2538,11 @@
             currency: payload.currency || draft.meta.baseCurrency,
             amount: round2(payload.initialAmount || 0),
             poolId: payload.poolId || (draft.pools[0] && draft.pools[0].id) || 'pool_liquid',
-            isDefaultPayment: draft.accounts.length === 0
+            isDefaultPayment: draft.accounts.length === 0,
+            interestApr: Math.max(0, round2(payload.interestApr || 0)),
+            interestMode: payload.interestMode === 'DAILY_AUTO' ? 'DAILY_AUTO' : 'ACCRUE',
+            accruedInterest: 0,
+            lastInterestDate: Number(payload.interestApr || 0) > 0 ? todayISO() : null
           }
         ],
         allocations: []
@@ -2552,7 +2600,11 @@
         currency,
         amount: round2(initialAmount || 0),
         poolId: poolId || (draft.pools[0] && draft.pools[0].id) || 'pool_liquid',
-        isDefaultPayment: false
+        isDefaultPayment: false,
+        interestApr: 0,
+        interestMode: 'ACCRUE',
+        accruedInterest: 0,
+        lastInterestDate: null
       });
       state = draft;
       notify();
@@ -2611,6 +2663,199 @@
         time: nowTimeHM(),
         note: `由 ${fromAcc.name} 扣款增值`
       });
+    },
+
+    exchangeAccountCurrency(accId, fromBalId, toBalId, fromAmount, toAmount, note) {
+      const fAmt = round2(fromAmount);
+      const tAmt = round2(toAmount);
+      if (fAmt <= 0 || tAmt <= 0 || !fromBalId || !toBalId || fromBalId === toBalId) return null;
+      const acc = state.accounts.find((a) => a.id === accId);
+      if (!acc) return null;
+      const fromBal = (acc.balances || []).find((b) => b.id === fromBalId);
+      const toBal = (acc.balances || []).find((b) => b.id === toBalId);
+      if (!fromBal || !toBal) return null;
+
+      const impliedRate = fAmt > 0 ? round4(tAmt / fAmt) : 0;
+      const autoNote = `${acc.name} 同行兌換（1 ${fromBal.currency} ≈ ${impliedRate} ${toBal.currency}）`;
+      return this.addTransaction({
+        type: 'TRANSFER',
+        title: `外幣兌換：${fromBal.currency} ➔ ${toBal.currency}`,
+        amount: fAmt,
+        currency: fromBal.currency,
+        settledAmount: tAmt,
+        settledCurrency: toBal.currency,
+        accountKind: 'ACCOUNT',
+        accountId: accId,
+        balanceId: fromBalId,
+        toAccountKind: 'ACCOUNT',
+        toAccountId: accId,
+        toBalanceId: toBalId,
+        poolId: toBal.poolId || 'pool_liquid',
+        date: todayISO(),
+        time: nowTimeHM(),
+        note: (note && String(note).trim()) ? String(note).trim() : autoNote
+      });
+    },
+
+    configureBalanceInterest(accId, balId, patch) {
+      const draft = cloneState();
+      const acc = draft.accounts.find((a) => a.id === accId);
+      if (!acc) return null;
+      const bal = (acc.balances || []).find((b) => b.id === balId);
+      if (!bal) return null;
+      const prevApr = Number(bal.interestApr || 0);
+      if (patch.interestApr != null) {
+        bal.interestApr = Math.max(0, round2(patch.interestApr));
+      }
+      if (patch.interestMode === 'DAILY_AUTO' || patch.interestMode === 'ACCRUE') {
+        bal.interestMode = patch.interestMode;
+      }
+      if (patch.accruedInterest != null && Number.isFinite(Number(patch.accruedInterest))) {
+        bal.accruedInterest = Math.max(0, round4(patch.accruedInterest));
+      }
+      if (bal.interestApr > 0) {
+        if (!bal.lastInterestDate || prevApr <= 0) {
+          bal.lastInterestDate = todayISO();
+        }
+      } else {
+        bal.lastInterestDate = null;
+      }
+      state = draft;
+      notify();
+      return bal;
+    },
+
+    settleBalanceInterest(accId, balId, customAmount) {
+      const draft = cloneState();
+      const acc = draft.accounts.find((a) => a.id === accId);
+      if (!acc) return null;
+      const bal = (acc.balances || []).find((b) => b.id === balId);
+      if (!bal) return null;
+      const amt = round2(customAmount != null ? customAmount : (bal.accruedInterest || 0));
+      if (amt <= 0) return null;
+
+      const today = todayISO();
+      const tx = {
+        id: uid('tx_savint'),
+        type: 'INCOME',
+        title: `活期利息：${acc.name}`,
+        amount: amt,
+        currency: bal.currency,
+        settledAmount: amt,
+        settledCurrency: bal.currency,
+        accountKind: 'ACCOUNT',
+        accountId: acc.id,
+        balanceId: bal.id,
+        categoryId: 'cat_dividend',
+        subCategoryId: 'sub_dv_2',
+        subCategoryName: '活期利息',
+        poolId: bal.poolId || 'pool_liquid',
+        date: today,
+        time: nowTimeHM(),
+        note: bal.interestApr > 0 ? `活期高息年利率 ${bal.interestApr}% 派息入帳` : '活期存款利息入帳'
+      };
+      applyTransactionEffect(draft, tx, 1);
+      draft.transactions.unshift(tx);
+      bal.accruedInterest = 0;
+      bal.lastInterestDate = today;
+      state = draft;
+      notify();
+      return tx;
+    },
+
+    syncDailySavingsInterest() {
+      const today = todayISO();
+      const ym = today.slice(0, 7);
+      const draft = cloneState();
+      let changed = false;
+      let autoCreditedAccounts = 0;
+      let accruedAccounts = 0;
+      let totalAutoBase = 0;
+
+      (draft.accounts || []).forEach((acc) => {
+        (acc.balances || []).forEach((bal) => {
+          const apr = Number(bal.interestApr || 0);
+          if (apr <= 0) return;
+          if (!bal.lastInterestDate) {
+            bal.lastInterestDate = today;
+            changed = true;
+            return;
+          }
+          const rawDays = daysBetweenISO(bal.lastInterestDate, today);
+          if (rawDays <= 0) return;
+          const days = Math.min(365, rawDays);
+          const principal = Math.max(0, round2(bal.amount || 0));
+
+          if (principal <= 0) {
+            bal.lastInterestDate = today;
+            changed = true;
+            return;
+          }
+
+          if (bal.interestMode === 'DAILY_AUTO') {
+            // Daily compounding: roll each day's interest into running balance
+            let running = principal;
+            for (let i = 0; i < days; i++) {
+              const dayInt = round4(running * (apr / 100) / 365);
+              running = round4(running + dayInt);
+            }
+            const added = round2(running - principal);
+            bal.lastInterestDate = today;
+            changed = true;
+
+            if (added > 0) {
+              const txId = `tx_savauto_${acc.id}_${bal.id}_${ym}`;
+              const existing = draft.transactions.find((t) => t.id === txId);
+              if (existing) {
+                applyTransactionEffect(draft, existing, -1);
+                existing.amount = round2((existing.amount || 0) + added);
+                existing.settledAmount = existing.amount;
+                existing.date = today;
+                existing.time = nowTimeHM();
+                existing.note = `年利率 ${apr}% 每日自動計息滾存（更新至 ${today}）`;
+                applyTransactionEffect(draft, existing, 1);
+              } else {
+                const tx = {
+                  id: txId,
+                  type: 'INCOME',
+                  title: `活期高息：${acc.name}`,
+                  amount: added,
+                  currency: bal.currency,
+                  settledAmount: added,
+                  settledCurrency: bal.currency,
+                  accountKind: 'ACCOUNT',
+                  accountId: acc.id,
+                  balanceId: bal.id,
+                  categoryId: 'cat_dividend',
+                  subCategoryId: 'sub_dv_2',
+                  subCategoryName: '活期利息',
+                  poolId: bal.poolId || 'pool_liquid',
+                  date: today,
+                  time: nowTimeHM(),
+                  note: `年利率 ${apr}% 每日自動計息滾存（更新至 ${today}）`
+                };
+                applyTransactionEffect(draft, tx, 1);
+                draft.transactions.unshift(tx);
+              }
+              autoCreditedAccounts++;
+              totalAutoBase = round2(totalAutoBase + convertToBase(added, bal.currency, draft));
+            }
+          } else {
+            // Daily accrual into pending accruedInterest bucket
+            const added = round4(principal * (apr / 100) * (days / 365));
+            bal.accruedInterest = round4((bal.accruedInterest || 0) + added);
+            bal.lastInterestDate = today;
+            changed = true;
+            accruedAccounts++;
+          }
+        });
+      });
+
+      if (changed) {
+        state = draft;
+        notify();
+      }
+      return { changed, autoCreditedAccounts, accruedAccounts, totalAutoBase };
     },
 
     addAllocation(accId, currency, payload) {
@@ -3283,7 +3528,7 @@
       return { deleted: 1, mode: 'SINGLE' };
     },
 
-    // ---- Salary Split Rules (Batch Flow) ----
+    // ---- Salary Split Rules (Batch Flow + Full Cross-Currency & Same-Bank FX Support) ----
     addSplitRule(payload) {
       const draft = cloneState();
       const rule = {
@@ -3293,6 +3538,8 @@
         type: payload.type || 'TRANSFER',
         amount: Math.abs(round2(payload.amount || 0)),
         currency: payload.currency || draft.meta.baseCurrency,
+        settledAmount: payload.settledAmount != null && Number(payload.settledAmount) > 0 ? Math.abs(round2(payload.settledAmount)) : null,
+        toCurrency: payload.toCurrency || null,
         fromAccountId: payload.fromAccountId || null,
         fromBalanceId: payload.fromBalanceId || null,
         toAccountId: payload.toAccountId || null,
@@ -3312,6 +3559,9 @@
       if (!r) return;
       Object.assign(r, patch);
       if (patch.amount != null) r.amount = Math.abs(round2(patch.amount));
+      if ('settledAmount' in patch) {
+        r.settledAmount = patch.settledAmount != null && Number(patch.settledAmount) > 0 ? Math.abs(round2(patch.settledAmount)) : null;
+      }
       state = draft;
       notify();
     },
@@ -3329,6 +3579,12 @@
       const time = nowTimeHM();
       let count = 0;
 
+      const findBal = (accId, balId) => {
+        const a = accId ? draft.accounts.find((x) => x.id === accId) : null;
+        if (!a || !(a.balances || []).length) return null;
+        return (balId ? a.balances.find((b) => b.id === balId) : null) || a.balances[0];
+      };
+
       selectedItems.forEach((item) => {
         const rule = draft.splitRules.find((r) => r.id === item.ruleId);
         if (!rule) return;
@@ -3337,14 +3593,16 @@
 
         let tx;
         if (rule.type === 'INCOME') {
+          const toBal = findBal(rule.toAccountId, rule.toBalanceId);
+          const cur = (toBal && toBal.currency) || rule.currency || draft.meta.baseCurrency;
           tx = {
             id: uid('tx'),
             type: 'INCOME',
             title: rule.name,
             amount: amt,
-            currency: rule.currency,
+            currency: cur,
             settledAmount: amt,
-            settledCurrency: rule.currency,
+            settledCurrency: cur,
             accountKind: 'ACCOUNT',
             accountId: rule.toAccountId,
             balanceId: rule.toBalanceId,
@@ -3357,14 +3615,16 @@
             note: '發薪分流批次入帳'
           };
         } else if (rule.type === 'EXPENSE') {
+          const fromBal = findBal(rule.fromAccountId, rule.fromBalanceId);
+          const cur = (fromBal && fromBal.currency) || rule.currency || draft.meta.baseCurrency;
           tx = {
             id: uid('tx'),
             type: 'EXPENSE',
             title: rule.name,
             amount: amt,
-            currency: rule.currency,
+            currency: cur,
             settledAmount: amt,
-            settledCurrency: rule.currency,
+            settledCurrency: cur,
             accountKind: 'ACCOUNT',
             accountId: rule.fromAccountId,
             balanceId: rule.fromBalanceId,
@@ -3377,14 +3637,30 @@
             note: '發薪分流固定支出'
           };
         } else {
+          const fromBal = findBal(rule.fromAccountId, rule.fromBalanceId);
+          const toBal = findBal(rule.toAccountId, rule.toBalanceId);
+          const fromCur = (fromBal && fromBal.currency) || rule.currency || draft.meta.baseCurrency;
+          const toCur = (toBal && toBal.currency) || rule.toCurrency || fromCur;
+          const isFx = fromCur !== toCur;
+          let toAmt = amt;
+          if (isFx) {
+            if (item.settledAmount != null && Number(item.settledAmount) > 0) {
+              toAmt = Math.abs(round2(item.settledAmount));
+            } else if (rule.settledAmount != null && Number(rule.settledAmount) > 0 && Math.abs(amt - rule.amount) < 0.01) {
+              toAmt = Math.abs(round2(rule.settledAmount));
+            } else {
+              toAmt = convertBetweenCurrencies(amt, fromCur, toCur, draft);
+            }
+          }
+          const isSameBank = Boolean(rule.fromAccountId && rule.fromAccountId === rule.toAccountId);
           tx = {
             id: uid('tx'),
             type: 'TRANSFER',
             title: rule.name,
             amount: amt,
-            currency: rule.currency,
-            settledAmount: amt,
-            settledCurrency: rule.currency,
+            currency: fromCur,
+            settledAmount: toAmt,
+            settledCurrency: toCur,
             accountKind: 'ACCOUNT',
             accountId: rule.fromAccountId,
             balanceId: rule.fromBalanceId,
@@ -3397,7 +3673,9 @@
             poolId: rule.poolId || 'pool_reserve',
             date: today,
             time,
-            note: '發薪分流帳戶轉撥'
+            note: isFx
+              ? (isSameBank ? `發薪分流同行外幣兌換 (${fromCur} ➔ ${toCur})` : `發薪分流跨幣種轉撥 (${fromCur} ➔ ${toCur})`)
+              : '發薪分流帳戶轉撥'
           };
         }
 

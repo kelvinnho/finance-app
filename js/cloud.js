@@ -1,4 +1,4 @@
-// cloud.js · Stage 5 r2 (GitHub Private Gist Multi-Year Sync + Optional AES-256-GCM E2EE)
+// cloud.js · Stage 5 r4 (GitHub Private Gist Multi-Year Sync + Optional AES-256-GCM E2EE)
 (function () {
   'use strict';
 
@@ -485,6 +485,9 @@
         uploadedYears,
         totalYears: manifest.years.length,
         txCount: manifest.txCount,
+        accountCount: manifest.accountCount || 0,
+        cardCount: manifest.cardCount || 0,
+        investmentCount: manifest.investmentCount || 0,
         encrypted: wantEncrypted
       };
     } catch (err) {

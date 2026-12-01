@@ -247,13 +247,34 @@
       showToast(`已新增分類「${created.name}」`);
     };
 
+    const handleQuickAddSub = () => {
+      const cleanName = newSubName.trim();
+      if (!cleanName || !activeCat) return;
+      Store.addSubcategory(activeCat.id, { name: cleanName, defaultPoolId: newSubPool || null });
+      setNewSubName('');
+      setNewSubPool('');
+      showToast(`已新增小類別「${cleanName}」`);
+    };
+
+    const hasPendingSub = Boolean(activeCat && newSubName.trim().length > 0);
+
     const footerContent = addingCat ? (
       <div className="flex gap-2">
         <button type="button" onClick={() => setAddingCat(false)} className="px-5 py-3 rounded-2xl bg-white/10 text-zinc-200 text-[14px]">返回</button>
         <button type="button" onClick={handleAddCat} className="flex-1 py-3 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold">確認建立分類</button>
       </div>
     ) : activeCat ? (
-      <button type="button" onClick={() => setSelectedCatId(null)} className="w-full py-3 rounded-2xl bg-white text-black text-[14px] font-bold">完成並返回分類列表</button>
+      hasPendingSub ? (
+        <button
+          type="button"
+          onClick={handleQuickAddSub}
+          className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
+        >
+          確認新增小類別「{newSubName.trim()}」
+        </button>
+      ) : (
+        <button type="button" onClick={() => setSelectedCatId(null)} className="w-full py-3 rounded-2xl bg-white text-black text-[14px] font-bold">完成並返回分類列表</button>
+      )
     ) : (
       <button type="button" onClick={startNewCat} className="w-full py-3.5 rounded-2xl bg-white text-black text-[15px] font-bold flex items-center justify-center gap-1.5">
         <Icon name="plus" size={16} /> 新增{catType === 'INCOME' ? '收入' : '支出'}大類別
@@ -412,11 +433,48 @@
                 </div>
               </div>
 
-              {/* Sub-categories list + per-sub pool override */}
+              {/* Sub-categories: Quick-Add Placed at TOP (Never Covered by iOS Keyboard) */}
               <div className="space-y-2.5">
                 <div className="text-[12px] font-semibold text-zinc-300">
                   預設小類別 ({(activeCat.subcategories || []).length})
                 </div>
+
+                {/* Add new sub-category inline box (TOP Position + Enter Submit + Smart Footer Sync) */}
+                <div className="p-3 rounded-xl bg-white/[0.04] border border-dashed border-white/15 space-y-2.5">
+                  <div className="text-[11px] font-semibold text-emerald-300">新增小類別快選項</div>
+                  <input
+                    type="text"
+                    enterKeyHint="done"
+                    placeholder="輸入小類別名稱（如：午餐、泊車）"
+                    value={newSubName}
+                    onChange={(e) => setNewSubName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickAddSub();
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                  />
+                  <div className="flex gap-2">
+                    <select
+                      value={newSubPool}
+                      onChange={(e) => setNewSubPool(e.target.value)}
+                      className="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[12px] text-zinc-200 outline-none"
+                    >
+                      <option value="">沿用大類預設</option>
+                      {state.pools.map((p) => <option key={p.id} value={p.id}>指定：{p.name}</option>)}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleQuickAddSub}
+                      className="px-4 py-2 rounded-xl bg-emerald-400 text-black text-[12.5px] font-bold shrink-0"
+                    >
+                      新增
+                    </button>
+                  </div>
+                </div>
+
                 {(activeCat.subcategories || []).map((sub) => (
                   <div key={sub.id} className="p-3 rounded-xl bg-black/45 border border-white/[0.08] space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -442,41 +500,6 @@
                     </select>
                   </div>
                 ))}
-
-                {/* Add new sub-category inline box */}
-                <div className="p-3 rounded-xl bg-white/[0.04] border border-dashed border-white/15 space-y-2.5">
-                  <div className="text-[11px] text-zinc-400">新增小類別快選項</div>
-                  <input
-                    type="text"
-                    placeholder="輸入小類別名稱（如：午餐、泊車）"
-                    value={newSubName}
-                    onChange={(e) => setNewSubName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
-                  />
-                  <div className="flex gap-2">
-                    <select
-                      value={newSubPool}
-                      onChange={(e) => setNewSubPool(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[12px] text-zinc-200 outline-none"
-                    >
-                      <option value="">沿用大類預設</option>
-                      {state.pools.map((p) => <option key={p.id} value={p.id}>指定：{p.name}</option>)}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!newSubName.trim()) return;
-                        Store.addSubcategory(activeCat.id, { name: newSubName, defaultPoolId: newSubPool || null });
-                        setNewSubName('');
-                        setNewSubPool('');
-                        showToast('已新增小類別');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-emerald-400 text-black text-[12px] font-bold shrink-0"
-                    >
-                      新增
-                    </button>
-                  </div>
-                </div>
               </div>
             </div>
           )}
@@ -742,7 +765,7 @@
         }
         setConflictManifest(null);
         showToast(
-          `上雲成功：${res.txCount} 筆（更新 ${res.uploadedYears} / ${res.totalYears} 個年檔${res.encrypted ? ' · AES-256 加密' : ''}）`
+          `上雲成功：${res.accountCount} 帳戶 · ${res.cardCount} 卡 · ${res.txCount} 筆明細${res.encrypted ? ' · AES-256' : ''}`
         );
       } catch (err) {
         setOpError(err && err.message ? err.message : '上傳失敗');
@@ -1121,7 +1144,7 @@
                   <li>登入 GitHub ➔ 右上角頭像 ➔ <strong>Settings</strong> ➔ 左側最底 <strong>Developer settings</strong>。</li>
                   <li>點擊 <strong>Personal access tokens</strong> ➔ <strong>Fine-grained tokens</strong>（或 Tokens classic）➔ <strong>Generate new token</strong>。</li>
                   <li>名稱填 <code className="px-1 py-0.5 rounded bg-white/10 text-emerald-300">wealth-backup</code>，到期日建議設 1 年（或無期限）。</li>
-                  <li><strong>關鍵安全設定</strong>：Repository access 保持 <strong>No access</strong>；僅在 Account permissions 裡把 <strong>Gists</strong> 設為 <strong>Read and write</strong>（Classic 則只勾選 <code className="px-1 py-0.5 rounded bg-white/10">gist</code> 一項）。</li>
+                  <li><strong>關鍵安全設定</strong>：Repository access 保持預設 <strong>Public repositories</strong>；僅在 Account permissions 裡把 <strong>Gists</strong> 設為 <strong>Read and write</strong>（Classic 則只勾選 <code className="px-1 py-0.5 rounded bg-white/10">gist</code> 一項）。</li>
                   <li>產生後立即複製這串 Token（存進 iPhone「密碼」App 備用）。</li>
                 </ol>
               </div>
@@ -1551,6 +1574,22 @@
       if (window.WealthCloud && window.WealthCloud.initAutoSync) {
         window.WealthCloud.initAutoSync(showToast);
       }
+      const runDailyInterest = () => {
+        if (!Store.syncDailySavingsInterest) return;
+        const res = Store.syncDailySavingsInterest();
+        if (res && res.autoCreditedAccounts > 0) {
+          showToast(`已自動計入活期高息 ${Store.formatMoney(res.totalAutoBase, Store.getState().meta.baseCurrency)}`);
+        }
+      };
+      const t = setTimeout(runDailyInterest, 1500);
+      const onVis = () => {
+        if (document.visibilityState === 'visible') runDailyInterest();
+      };
+      document.addEventListener('visibilitychange', onVis);
+      return () => {
+        clearTimeout(t);
+        document.removeEventListener('visibilitychange', onVis);
+      };
     }, [showToast]);
 
     useEffect(() => {

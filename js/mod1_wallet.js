@@ -1,4 +1,4 @@
-// mod1_wallet.js · Stage 2 r8
+// mod1_wallet.js · Stage 5 r4
 (function () {
   'use strict';
 
@@ -40,7 +40,7 @@
   }
 
   function WalletView({ state, showToast, onFocusChange, resetSignal, onJumpToWealth }) {
-    const { Icon, BottomSheet, NumericInput, useConfirm } = window.WealthUI;
+    const { Icon, BottomSheet, NumericInput, SegmentedControl, useConfirm } = window.WealthUI;
     const { confirmDeductions } = useConfirm();
     const Store = window.WealthStore;
 
@@ -62,6 +62,7 @@
       theme: 'sapphire',
       currency: state.meta.baseCurrency,
       initialAmount: 0,
+      interestApr: 0,
       poolId: 'pool_liquid'
     });
 
@@ -76,6 +77,16 @@
 
     const [addAllocOpen, setAddAllocOpen] = useState(false);
     const [allocDraft, setAllocDraft] = useState({ name: '', amount: 0 });
+
+    // Demand Savings Daily Interest Sheets
+    const [interestOpen, setInterestOpen] = useState(false);
+    const [interestDraft, setInterestDraft] = useState({ apr: 2, mode: 'ACCRUE', accrued: 0 });
+    const [settleIntOpen, setSettleIntOpen] = useState(false);
+    const [settleIntAmt, setSettleIntAmt] = useState(0);
+
+    // Same-Bank Currency Exchange Sheet
+    const [fxExchOpen, setFxExchOpen] = useState(false);
+    const [fxExchDraft, setFxExchDraft] = useState({ fromBalId: '', toBalId: '', fromAmount: 0, toAmount: 0, manualTo: false, note: '' });
 
     const [editCardDraft, setEditCardDraft] = useState({
       name: '',
@@ -190,6 +201,117 @@
       showToast(`已增值 ${Store.formatMoney(amt, activeBalance.currency)}`);
     };
 
+    const openInterestSheet = () => {
+      if (!activeBalance) return;
+      const info = Store.getDailySavingsInterest(activeBalance);
+      setInterestDraft({
+        apr: info.apr,
+        mode: info.mode,
+        accrued: info.accrued
+      });
+      setInterestOpen(true);
+    };
+
+    const handleSaveInterest = () => {
+      if (!focusedAcc || !activeBalance) return;
+      const nextApr = Math.max(0, Store.round2(interestDraft.apr || 0));
+      Store.configureBalanceInterest(focusedAcc.id, activeBalance.id, {
+        interestApr: nextApr,
+        interestMode: interestDraft.mode,
+        accruedInterest: interestDraft.mode === 'ACCRUE' ? Math.max(0, Number(interestDraft.accrued || 0)) : 0
+      });
+      setInterestOpen(false);
+      showToast(nextApr > 0 ? `已設定活期年利率 ${nextApr}%（每日計息）` : '已關閉此戶口活期計息');
+    };
+
+    const openSettleIntSheet = () => {
+      if (!activeBalance) return;
+      const info = Store.getDailySavingsInterest(activeBalance);
+      setSettleIntAmt(info.accrued > 0 ? info.accrued : info.dailyAmount);
+      setSettleIntOpen(true);
+    };
+
+    const handleConfirmSettleInt = () => {
+      if (!focusedAcc || !activeBalance) return;
+      const amt = Store.round2(settleIntAmt || 0);
+      if (amt <= 0) {
+        showToast('入帳利息須大於 0');
+        return;
+      }
+      Store.settleBalanceInterest(focusedAcc.id, activeBalance.id, amt);
+      setSettleIntOpen(false);
+      showToast(`已派息入帳 ${Store.formatMoney(amt, activeBalance.currency)}`);
+    };
+
+    const openFxExchSheet = () => {
+      if (!focusedAcc || !activeBalance || (focusedAcc.balances || []).length < 2) return;
+      const other = focusedAcc.balances.find((b) => b.id !== activeBalance.id) || focusedAcc.balances[0];
+      const defFrom = 1000;
+      const defTo = Store.convertBetweenCurrencies(defFrom, activeBalance.currency, other.currency, state);
+      setFxExchDraft({
+        fromBalId: activeBalance.id,
+        toBalId: other.id,
+        fromAmount: defFrom,
+        toAmount: defTo,
+        manualTo: false,
+        note: ''
+      });
+      setFxExchOpen(true);
+    };
+
+    const handleFxFromAmountChange = (val) => {
+      if (!focusedAcc) return;
+      const fBal = focusedAcc.balances.find((b) => b.id === fxExchDraft.fromBalId);
+      const tBal = focusedAcc.balances.find((b) => b.id === fxExchDraft.toBalId);
+      const nextTo = fBal && tBal ? Store.convertBetweenCurrencies(val, fBal.currency, tBal.currency, state) : val;
+      setFxExchDraft((p) => Object.assign({}, p, { fromAmount: val, toAmount: nextTo, manualTo: false }));
+    };
+
+    const handleFxPairChange = (slot, nextBalId) => {
+      if (!focusedAcc) return;
+      let nextFrom = slot === 'FROM' ? nextBalId : fxExchDraft.fromBalId;
+      let nextTo = slot === 'TO' ? nextBalId : fxExchDraft.toBalId;
+      if (nextFrom === nextTo) {
+        if (slot === 'FROM') nextTo = fxExchDraft.fromBalId;
+        else nextFrom = fxExchDraft.toBalId;
+      }
+      const fBal = focusedAcc.balances.find((b) => b.id === nextFrom);
+      const tBal = focusedAcc.balances.find((b) => b.id === nextTo);
+      const convTo = fBal && tBal ? Store.convertBetweenCurrencies(fxExchDraft.fromAmount, fBal.currency, tBal.currency, state) : fxExchDraft.fromAmount;
+      setFxExchDraft((p) => Object.assign({}, p, { fromBalId: nextFrom, toBalId: nextTo, toAmount: convTo, manualTo: false }));
+    };
+
+    const handleSwapFxDirection = () => {
+      if (!focusedAcc) return;
+      const nextFrom = fxExchDraft.toBalId;
+      const nextTo = fxExchDraft.fromBalId;
+      const fBal = focusedAcc.balances.find((b) => b.id === nextFrom);
+      const tBal = focusedAcc.balances.find((b) => b.id === nextTo);
+      const convTo = fBal && tBal ? Store.convertBetweenCurrencies(fxExchDraft.fromAmount, fBal.currency, tBal.currency, state) : fxExchDraft.fromAmount;
+      setFxExchDraft((p) => Object.assign({}, p, { fromBalId: nextFrom, toBalId: nextTo, toAmount: convTo, manualTo: false }));
+    };
+
+    const handleConfirmFxExch = async () => {
+      if (!focusedAcc) return;
+      const fBal = focusedAcc.balances.find((b) => b.id === fxExchDraft.fromBalId);
+      const tBal = focusedAcc.balances.find((b) => b.id === fxExchDraft.toBalId);
+      if (!fBal || !tBal || fBal.id === tBal.id) {
+        showToast('請選擇兩個不同幣種');
+        return;
+      }
+      const fAmt = Store.round2(fxExchDraft.fromAmount || 0);
+      const tAmt = Store.round2(fxExchDraft.toAmount || 0);
+      if (fAmt <= 0 || tAmt <= 0) {
+        showToast('兌換金額須大於 0');
+        return;
+      }
+      const ok = await confirmDeductions([{ accountId: focusedAcc.id, balanceId: fBal.id, delta: -fAmt }]);
+      if (!ok) return;
+      Store.exchangeAccountCurrency(focusedAcc.id, fBal.id, tBal.id, fAmt, tAmt, fxExchDraft.note);
+      setFxExchOpen(false);
+      showToast(`已兌換 ${Store.formatMoney(fAmt, fBal.currency)} ➔ ${Store.formatMoney(tAmt, tBal.currency)}`);
+    };
+
     const handleCreateAccount = () => {
       if (!newAcc.name.trim()) {
         showToast('請輸入帳戶名稱');
@@ -204,6 +326,7 @@
         theme: 'sapphire',
         currency: state.meta.baseCurrency,
         initialAmount: 0,
+        interestApr: 0,
         poolId: 'pool_liquid'
       });
       setFocusedAccId(created.id);
@@ -509,7 +632,17 @@
                             <Icon name={ov.hasOverflow ? 'lock' : typeMeta.icon} size={15} />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-[16px] font-bold text-white truncate leading-snug">{acc.name}</div>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[16px] font-bold text-white truncate leading-snug">{acc.name}</span>
+                              {(() => {
+                                const maxApr = Math.max(0, ...(acc.balances || []).map((b) => Number(b.interestApr || 0)));
+                                return maxApr > 0 ? (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-400/25 border border-emerald-300/40 text-[9.5px] font-bold text-emerald-200 shrink-0 tabular-nums">
+                                    活期 {maxApr}%
+                                  </span>
+                                ) : null;
+                              })()}
+                            </div>
                             <div className="text-[11.5px] text-white/75 truncate mt-0.5">
                               {acc.balances.map((b) => b.currency).join(' / ')} · {acc.subtitle || typeMeta.label}
                             </div>
@@ -653,15 +786,26 @@
                       </div>
                     </div>
 
-                    {focusedAcc.type === 'EWALLET' && (
-                      <button
-                        type="button"
-                        onClick={openTopUpSheet}
-                        className="px-3 py-1.5 rounded-full bg-white text-black text-[12px] font-bold active:scale-95 transition shrink-0 whitespace-nowrap"
-                      >
-                        由銀行增值
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {focusedAcc.balances.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={openFxExchSheet}
+                          className="px-2.5 py-1.5 rounded-full bg-black/35 border border-white/25 text-white text-[11.5px] font-semibold inline-flex items-center gap-1 active:bg-black/55 transition whitespace-nowrap"
+                        >
+                          <Icon name="swap" size={12} /> 兌換
+                        </button>
+                      )}
+                      {focusedAcc.type === 'EWALLET' && (
+                        <button
+                          type="button"
+                          onClick={openTopUpSheet}
+                          className="px-3 py-1.5 rounded-full bg-white text-black text-[12px] font-bold active:scale-95 transition whitespace-nowrap"
+                        >
+                          由銀行增值
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Row 2: Pure Currency Selector Pills */}
@@ -722,16 +866,31 @@
                         {Store.formatMoney(activeBalance.amount, activeBalance.currency)}
                       </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCalibDraft({ amount: activeBalance.amount, poolId: activeBalance.poolId || 'pool_liquid' });
-                        setCalibOpen(true);
-                      }}
-                      className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/15 text-[11.5px] font-medium text-white/85 shrink-0 active:bg-black/50"
-                    >
-                      調整
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {(focusedAcc.type === 'BANK' || focusedAcc.type === 'BROKER') && (
+                        <button
+                          type="button"
+                          onClick={openInterestSheet}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[11.5px] font-semibold shrink-0 transition tabular-nums ${
+                            Number(activeBalance.interestApr || 0) > 0
+                              ? 'bg-emerald-400/25 border-emerald-300/50 text-emerald-200'
+                              : 'bg-black/35 border-white/15 text-white/80 active:bg-black/50'
+                          }`}
+                        >
+                          {Number(activeBalance.interestApr || 0) > 0 ? `計息 ${activeBalance.interestApr}%` : '活期息'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCalibDraft({ amount: activeBalance.amount, poolId: activeBalance.poolId || 'pool_liquid' });
+                          setCalibOpen(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/15 text-[11.5px] font-medium text-white/85 shrink-0 active:bg-black/50"
+                      >
+                        調整
+                      </button>
+                    </div>
                   </div>
 
                   {/* Row 4: Actionable Soft-Lock Bar (One-Tap Rebalance Sheet) OR Dynamic % Strip */}
@@ -895,6 +1054,48 @@
                 style={{ borderTop: `2px solid ${isCardSoftLocked ? '#FB7185' : (theme.accent + '88')}` }}
               >
                 <div className="p-4 space-y-4">
+                  {/* High-Yield Demand Savings Daily Interest Strip */}
+                  {Number(activeBalance.interestApr || 0) > 0 && (() => {
+                    const iInfo = Store.getDailySavingsInterest(activeBalance);
+                    return (
+                      <div className="px-3.5 py-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-between gap-2.5">
+                        <button
+                          type="button"
+                          onClick={openInterestSheet}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-300 tabular-nums">
+                            <span>活期計息 {iInfo.apr}%</span>
+                            <span className="text-zinc-500">·</span>
+                            <span>日息 ≈ +{Store.formatMoney(iInfo.dailyAmount, activeBalance.currency, { forceDecimals: true })}</span>
+                          </div>
+                          <div className="text-[11px] text-zinc-400 mt-0.5 tabular-nums truncate">
+                            {iInfo.mode === 'DAILY_AUTO'
+                              ? `每日自動滾入餘額 · 月估 ${Store.formatMoney(iInfo.monthlyEst, activeBalance.currency)}`
+                              : `累計待派 ${Store.formatMoney(iInfo.accrued, activeBalance.currency, { forceDecimals: true })} · 月估 ${Store.formatMoney(iInfo.monthlyEst, activeBalance.currency)}`}
+                          </div>
+                        </button>
+                        {iInfo.mode === 'ACCRUE' ? (
+                          <button
+                            type="button"
+                            onClick={openSettleIntSheet}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-400 text-black text-[12px] font-bold active:scale-95 transition shrink-0 whitespace-nowrap"
+                          >
+                            派息入帳
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={openInterestSheet}
+                            className="px-2.5 py-1.5 rounded-xl bg-white/[0.08] text-zinc-200 text-[11.5px] font-semibold shrink-0 whitespace-nowrap"
+                          >
+                            設定
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Option 2A: Read-Only Linked Fixed Deposits Info Row */}
                   {linkedDeposits.count > 0 && (
                     <button
@@ -1555,6 +1756,33 @@
                 onChange={(val) => setNewAcc((p) => Object.assign({}, p, { initialAmount: val }))}
               />
             </div>
+            {(newAcc.type === 'BANK' || newAcc.type === 'BROKER') && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[12px] text-zinc-400">活期高息年利率 %（非高息戶留 0）</label>
+                  <div className="flex gap-1">
+                    {[0, 2, 2.5].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setNewAcc((p) => Object.assign({}, p, { interestApr: r }))}
+                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                          Number(newAcc.interestApr || 0) === r ? 'bg-emerald-400 text-black' : 'bg-white/10 text-zinc-300'
+                        }`}
+                      >
+                        {r === 0 ? '無息' : `${r}%`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <NumericInput
+                  size="sm"
+                  value={newAcc.interestApr}
+                  label="活期年利率 (%)"
+                  onChange={(val) => setNewAcc((p) => Object.assign({}, p, { interestApr: val }))}
+                />
+              </div>
+            )}
             <div>
               <label className="text-[12px] text-zinc-400 block mb-1.5">用途分類</label>
               <select
@@ -1841,6 +2069,292 @@
               </div>
             )}
           </div>
+        </BottomSheet>
+
+        {/* Sheet: High-Yield Demand Savings Interest Config */}
+        <BottomSheet
+          open={interestOpen && Boolean(focusedAcc && activeBalance)}
+          title={focusedAcc ? `${focusedAcc.name} · 活期計息` : '活期計息'}
+          subtitle={activeBalance ? `幣種 ${activeBalance.currency} · 目前餘額 ${Store.formatMoney(activeBalance.amount, activeBalance.currency)}` : ''}
+          onClose={() => setInterestOpen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={handleSaveInterest}
+              className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
+            >
+              儲存計息設定
+            </button>
+          }
+        >
+          {focusedAcc && activeBalance && (() => {
+            const pApr = Math.max(0, Number(interestDraft.apr || 0));
+            const balAmt = Math.max(0, Number(activeBalance.amount || 0));
+            const dayEst = Store.round2(balAmt * (pApr / 100) / 365);
+            const monEst = Store.round2(balAmt * (pApr / 100) * (30 / 365));
+            const yrEst = Store.round2(balAmt * (pApr / 100));
+            return (
+              <div className="space-y-4">
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1.5">活期年利率 (%)</label>
+                  <NumericInput
+                    size="lg"
+                    value={interestDraft.apr}
+                    label="輸入活期年利率 (%)"
+                    onChange={(val) => setInterestDraft((p) => Object.assign({}, p, { apr: val }))}
+                  />
+                  <div className="grid grid-cols-5 gap-1.5 mt-2">
+                    {[0, 1.5, 2, 2.5, 3].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setInterestDraft((p) => Object.assign({}, p, { apr: r }))}
+                        className={`py-2 rounded-xl text-[12px] font-semibold border transition tabular-nums ${
+                          Number(interestDraft.apr || 0) === r
+                            ? 'bg-white text-black border-white'
+                            : 'bg-black/45 text-zinc-300 border-white/10'
+                        }`}
+                      >
+                        {r === 0 ? '關閉' : `${r}%`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {pApr > 0 && (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] text-zinc-400 block">派息方式</label>
+                      <SegmentedControl
+                        value={interestDraft.mode}
+                        onChange={(v) => setInterestDraft((p) => Object.assign({}, p, { mode: v }))}
+                        options={[
+                          { value: 'ACCRUE', label: '每日累計・手動派息' },
+                          { value: 'DAILY_AUTO', label: '每日自動滾入餘額' }
+                        ]}
+                      />
+                      <div className="text-[11px] text-zinc-400 px-1">
+                        {interestDraft.mode === 'DAILY_AUTO'
+                          ? '每日按當日活期餘額計算利息（餘額 × 年利率 ÷ 365），自動複利滾入餘額並彙總入本月「活期高息」收入。'
+                          : '每日按餘額自動累計待派利息，月結時點擊「派息入帳」即可微調並入帳。'}
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 grid grid-cols-3 gap-2 text-center tabular-nums">
+                      <div>
+                        <div className="text-[10.5px] text-zinc-400">每日預計</div>
+                        <div className="text-[13px] font-bold text-emerald-300 mt-0.5">
+                          +{Store.formatMoney(dayEst, activeBalance.currency, { forceDecimals: true })}
+                        </div>
+                      </div>
+                      <div className="border-x border-white/[0.08]">
+                        <div className="text-[10.5px] text-zinc-400">每月(30天)</div>
+                        <div className="text-[13px] font-bold text-white mt-0.5">
+                          +{Store.formatMoney(monEst, activeBalance.currency)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] text-zinc-400">每年預計</div>
+                        <div className="text-[13px] font-bold text-white mt-0.5">
+                          +{Store.formatMoney(yrEst, activeBalance.currency)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {interestDraft.mode === 'ACCRUE' && (
+                      <div>
+                        <label className="text-[12px] text-zinc-400 block mb-1.5">
+                          目前累計待派利息 ({activeBalance.currency})
+                        </label>
+                        <NumericInput
+                          size="sm"
+                          value={interestDraft.accrued}
+                          currency={activeBalance.currency}
+                          label="調整目前累計待派利息"
+                          onChange={(val) => setInterestDraft((p) => Object.assign({}, p, { accrued: val }))}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
+        </BottomSheet>
+
+        {/* Sheet: Settle Accrued Demand Interest into Balance */}
+        <BottomSheet
+          open={settleIntOpen && Boolean(focusedAcc && activeBalance)}
+          title={focusedAcc ? `活期派息入帳 · ${focusedAcc.name}` : '活期派息入帳'}
+          subtitle={activeBalance ? `將計息入帳至 ${activeBalance.currency} 活期並寫入收入明細` : ''}
+          onClose={() => setSettleIntOpen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={handleConfirmSettleInt}
+              className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
+            >
+              確認派息入帳
+            </button>
+          }
+        >
+          {focusedAcc && activeBalance && (
+            <div className="space-y-4">
+              <div>
+                <label className="text-[12px] text-zinc-400 block mb-1.5">
+                  實收利息金額 ({activeBalance.currency})
+                </label>
+                <NumericInput
+                  size="lg"
+                  value={settleIntAmt}
+                  currency={activeBalance.currency}
+                  label="輸入銀行實派利息"
+                  onChange={(val) => setSettleIntAmt(val)}
+                  className="!text-emerald-400"
+                />
+                <div className="text-[11px] text-zinc-400 mt-1.5 tabular-nums">
+                  入帳後餘額將更新為 {Store.formatMoney(Store.round2((activeBalance.amount || 0) + Number(settleIntAmt || 0)), activeBalance.currency)}，待派累計將歸零重新計算。
+                </div>
+              </div>
+            </div>
+          )}
+        </BottomSheet>
+
+        {/* Sheet: Same-Bank Multi-Currency Exchange */}
+        <BottomSheet
+          open={fxExchOpen && Boolean(focusedAcc && focusedAcc.balances.length >= 2)}
+          title={focusedAcc ? `同行外幣兌換 · ${focusedAcc.name}` : '同行外幣兌換'}
+          subtitle="於同一銀行內轉換幣種，可自訂銀行實際成交金額"
+          onClose={() => setFxExchOpen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={handleConfirmFxExch}
+              className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
+            >
+              確認兌換並同步餘額
+            </button>
+          }
+        >
+          {focusedAcc && focusedAcc.balances.length >= 2 && (() => {
+            const fBal = focusedAcc.balances.find((b) => b.id === fxExchDraft.fromBalId) || focusedAcc.balances[0];
+            const tBal = focusedAcc.balances.find((b) => b.id === fxExchDraft.toBalId) || focusedAcc.balances[1];
+            const fAmt = Store.round2(fxExchDraft.fromAmount || 0);
+            const tAmt = Store.round2(fxExchDraft.toAmount || 0);
+            const rateStr = fAmt > 0 && tAmt > 0 ? (tAmt / fAmt).toFixed(4) : '-';
+
+            return (
+              <div className="space-y-4">
+                <div className="relative grid grid-cols-2 gap-3">
+                  <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08] space-y-1.5">
+                    <div className="text-[11px] font-semibold text-rose-400">賣出幣種</div>
+                    <select
+                      value={fBal.id}
+                      onChange={(e) => handleFxPairChange('FROM', e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] font-bold text-white outline-none"
+                    >
+                      {focusedAcc.balances.map((b) => (
+                        <option key={b.id} value={b.id}>{b.currency}</option>
+                      ))}
+                    </select>
+                    <div className="text-[11px] text-zinc-400 tabular-nums truncate">
+                      現有 {Store.formatMoney(fBal.amount, fBal.currency)}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08] space-y-1.5 pl-4">
+                    <div className="text-[11px] font-semibold text-emerald-400">買入幣種</div>
+                    <select
+                      value={tBal.id}
+                      onChange={(e) => handleFxPairChange('TO', e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] font-bold text-white outline-none"
+                    >
+                      {focusedAcc.balances.map((b) => (
+                        <option key={b.id} value={b.id}>{b.currency}</option>
+                      ))}
+                    </select>
+                    <div className="text-[11px] text-zinc-400 tabular-nums truncate">
+                      現有 {Store.formatMoney(tBal.amount, tBal.currency)}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSwapFxDirection}
+                    aria-label="對調賣出與買入幣種"
+                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#24242B] border-2 border-[#0B0B0D] text-white shadow-lg flex items-center justify-center active:scale-90 transition z-10"
+                  >
+                    <Icon name="swap" size={16} />
+                  </button>
+                </div>
+
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1.5">賣出金額 ({fBal.currency})</label>
+                  <NumericInput
+                    size="md"
+                    value={fxExchDraft.fromAmount}
+                    currency={fBal.currency}
+                    label={`賣出金額 (${fBal.currency})`}
+                    quickAdds={[1000, 5000, 10000]}
+                    onChange={handleFxFromAmountChange}
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-[12px] text-zinc-400">買入實收金額 ({tBal.currency})</label>
+                    {fxExchDraft.manualTo && (
+                      <button
+                        type="button"
+                        onClick={() => handleFxFromAmountChange(fxExchDraft.fromAmount)}
+                        className="text-[11px] text-sky-300 font-semibold"
+                      >
+                        重設為參考匯率
+                      </button>
+                    )}
+                  </div>
+                  <NumericInput
+                    size="md"
+                    value={fxExchDraft.toAmount}
+                    currency={tBal.currency}
+                    label={`買入實收 (${tBal.currency})`}
+                    onChange={(val) => setFxExchDraft((p) => Object.assign({}, p, { toAmount: val, manualTo: true }))}
+                    className="!text-emerald-400"
+                  />
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08] space-y-1.5 text-[11.5px] tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="text-zinc-400">實際成交匯率</span>
+                    <span className="font-semibold text-white">1 {fBal.currency} ≈ {rateStr} {tBal.currency}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span>兌換後 {fBal.currency}</span>
+                    <span className={fBal.amount - fAmt < 0 ? 'text-rose-400 font-semibold' : 'text-zinc-200'}>
+                      {Store.formatMoney(Store.round2(fBal.amount - fAmt), fBal.currency)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span>兌換後 {tBal.currency}</span>
+                    <span className="text-emerald-300 font-semibold">
+                      {Store.formatMoney(Store.round2(tBal.amount + tAmt), tBal.currency)}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1">備註</label>
+                  <input
+                    type="text"
+                    placeholder="選填備註（如：旅費換匯、定存備用）"
+                    value={fxExchDraft.note}
+                    onChange={(e) => setFxExchDraft((p) => Object.assign({}, p, { note: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                  />
+                </div>
+              </div>
+            );
+          })()}
         </BottomSheet>
       </div>
     );
