@@ -1,18 +1,24 @@
 {
   "name": "Wealth · 個人財務管理",
   "short_name": "Wealth",
-  "start_url": "./index.html",
+  "description": "多幣種個人資產、信用卡找數、保單與收支管理 PWA",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#000000",
-  "theme_color": "#000000",
-  "description": "極簡高效個人財務與多幣種資產管理工具",
+  "background_color": "#F2F4F8",
+  "theme_color": "#10B981",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230B0B0D'/%3E%3Crect x='96' y='152' width='320' height='208' rx='36' fill='none' stroke='%23FFFFFF' stroke-width='26'/%3E%3Ccircle cx='336' cy='256' r='22' fill='%2334D399'/%3E%3C/svg%3E",
+      "src": "./icon-192.png?v=2.2-stage6-r1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png?v=2.2-stage6-r1",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

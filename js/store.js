@@ -1,9 +1,9 @@
-// store.js · Stage 5 r6 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 6 r1 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 5 r6';
+  const APP_VERSION = 'Stage 6 r1';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -115,9 +115,10 @@
   ];
 
   const INVESTMENT_TYPES = [
-    { id: 'FIXED_DEPOSIT', label: '定期存款', shortLabel: '定期', color: '#FBBF24', isTerm: true, theme: 'amber' },
-    { id: 'TBILL', label: '美國國債 / 債券', shortLabel: '美債', color: '#38BDF8', isTerm: true, theme: 'sapphire' },
-    { id: 'STOCK_ETF', label: '股票 / ETF', shortLabel: '股/ETF', color: '#34D399', isTerm: false, theme: 'emerald' }
+    { id: 'FIXED_DEPOSIT', label: '定期存款', shortLabel: '定期', color: '#FBBF24', isTerm: true, isInsurance: false, theme: 'amber' },
+    { id: 'TBILL', label: '美國國債 / 債券', shortLabel: '美債', color: '#38BDF8', isTerm: true, isInsurance: false, theme: 'sapphire' },
+    { id: 'STOCK_ETF', label: '股票 / ETF', shortLabel: '股/ETF', color: '#34D399', isTerm: false, isInsurance: false, theme: 'emerald' },
+    { id: 'INSURANCE', label: '儲蓄／投資保單', shortLabel: '保單', color: '#8B5CF6', isTerm: false, isInsurance: true, theme: 'violet' }
   ];
 
   const CATEGORY_ICONS = [
@@ -356,6 +357,7 @@
         privacyMode: false,
         theme: 'light',
         fontScale: 'large',
+        policyValuationMode: 'ACCOUNT',
         defaultExpenseSource: `ACCOUNT::${accId}::${balId}`,
         fxRates: buildFxMap(base)
       },
@@ -411,6 +413,7 @@
         privacyMode: false,
         theme: 'light',
         fontScale: 'large',
+        policyValuationMode: 'ACCOUNT',
         defaultExpenseSource: 'CARD::card_1::',
         fxRates: buildFxMap(base)
       },
@@ -966,6 +969,7 @@
           privacyMode: false,
           theme: 'light',
           fontScale: 'large',
+          policyValuationMode: 'ACCOUNT',
           defaultExpenseSource: null,
           updatedAt: null,
           revision: 0,
@@ -1007,6 +1011,15 @@
           realizedPnl: 0,
           cumulativeDividends: 0,
           cumulativeFees: 0,
+          insurer: '',
+          policyNo: '',
+          surrenderValue: null,
+          fpdaBalance: 0,
+          cumulativeRedeemed: 0,
+          cumulativeCharges: 0,
+          subHoldings: [],
+          policySchedule: null,
+          lastStatementDate: null,
           linkedAccountId: null,
           linkedBalanceId: null,
           dca: null,
@@ -1014,6 +1027,7 @@
           lastUpdated: todayISO(),
           note: ''
         }, inv || {});
+        if (!Array.isArray(baseObj.subHoldings)) baseObj.subHoldings = [];
         if (baseObj.type === 'ETF' || baseObj.type === 'STOCK') {
           baseObj.type = 'STOCK_ETF';
         }
@@ -1033,7 +1047,25 @@
       }) : [],
       wealthSnapshots: Array.isArray(raw.wealthSnapshots) ? raw.wealthSnapshots : [],
       transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
-      splitRules: Array.isArray(raw.splitRules) ? raw.splitRules : []
+      splitRules: Array.isArray(raw.splitRules) ? raw.splitRules.map((r) => Object.assign(
+        {
+          frequency: 'MONTHLY',
+          dueDay: 1,
+          dueMonth: 1,
+          lastExecutedDate: null,
+          budgetScope: (r && r.frequency === 'YEARLY') ? 'YEARLY_ONLY' : 'BOTH',
+          accountKind: 'ACCOUNT',
+          subCategoryId: null,
+          subCategoryName: '',
+          policyId: null,
+          medicalRiderAmount: 0,
+          medicalCategoryId: 'cat_health',
+          medicalPoolId: null,
+          savingsEndYear: null,
+          fpdaSourcePolicyId: null
+        },
+        r || {}
+      )) : []
     };
     if (!next.meta.fxRates || typeof next.meta.fxRates !== 'object') {
       next.meta.fxRates = buildFxMap(base);
@@ -1340,6 +1372,39 @@
     } else if (tx.type === 'INVEST_SETTLEMENT') {
       // One-time historical realized settlement record from broker statement:
       // already reflected in broker ending cash, so zero balance mutation.
+    } else if (tx.type === 'POLICY_CONTRIB') {
+      // Cash actually paid by bank or credit card (after any FPDA offset)
+      const cashOut = round2(tx.cashPaidSettled != null ? tx.cashPaidSettled : settled);
+      if (cashOut > 0 && tx.accountId) {
+        if (tx.accountKind === 'CARD') {
+          adjustAccountOrCard(draft, 'CARD', tx.accountId, null, sign * cashOut, tx.billingBucket);
+        } else {
+          adjustAccountOrCard(draft, 'ACCOUNT', tx.accountId, tx.balanceId, -sign * cashOut);
+        }
+      }
+      // Update target policy principal & optionally currentValue
+      if (tx.linkedPolicyId) {
+        const pol = (draft.investments || []).find((x) => x.id === tx.linkedPolicyId);
+        if (pol) {
+          const priDelta = round2(tx.policyPrincipalDelta != null ? tx.policyPrincipalDelta : amt);
+          const valDelta = round2(tx.policyValueDelta != null ? tx.policyValueDelta : 0);
+          pol.principal = Math.max(0, round2((pol.principal || 0) + sign * priDelta));
+          if (valDelta !== 0) {
+            pol.currentValue = Math.max(0, round2((pol.currentValue != null ? pol.currentValue : 0) + sign * valDelta));
+          }
+          pol.lastUpdated = todayISO();
+        }
+      }
+      // Optional cross-policy FPDA redeem (reduces source fpdaBalance & tracks cumulativeRedeemed; NEVER reduces cumulativeDividends!)
+      if (tx.fpdaRedeem && tx.fpdaRedeem.sourcePolicyId && Number(tx.fpdaRedeem.amount || 0) > 0) {
+        const srcPol = (draft.investments || []).find((x) => x.id === tx.fpdaRedeem.sourcePolicyId);
+        if (srcPol) {
+          const rAmt = round2(tx.fpdaRedeem.amount);
+          srcPol.fpdaBalance = Math.max(0, round2((srcPol.fpdaBalance || 0) - sign * rAmt));
+          srcPol.cumulativeRedeemed = Math.max(0, round2((srcPol.cumulativeRedeemed || 0) + sign * rAmt));
+          srcPol.lastUpdated = todayISO();
+        }
+      }
     }
   }
 
@@ -1458,10 +1523,8 @@
     let investmentsTotal = 0;
     (s.investments || []).forEach((inv) => {
       if (inv.status === 'CLOSED') return;
-      const val = inv.type === 'FIXED_DEPOSIT'
-        ? (inv.principal || inv.currentValue || 0)
-        : (inv.currentValue != null ? inv.currentValue : (inv.principal || 0));
-      investmentsTotal += convertToBase(val, inv.currency, s);
+      const m = getInvestmentMetrics(inv, s);
+      investmentsTotal += convertToBase(m.marketValue, inv.currency, s);
     });
 
     let cardDebt = 0;
@@ -2019,14 +2082,57 @@
     };
   }
 
-  function getInvestmentMetrics(inv) {
-    if (!inv) return { isTerm: false, marketValue: 0, principal: 0, pnl: 0, pnlPct: 0, expectedInterest: 0, maturityTotal: 0, totalDays: 0, elapsedDays: 0, remainingDays: null, progressPct: 0, isMatured: false, impliedApr: 0 };
+  function getInvestmentMetrics(inv, st) {
+    if (!inv) return { isTerm: false, isFD: false, isTBill: false, isInsurance: false, marketValue: 0, accountValue: 0, surrenderValue: 0, fpdaBalance: 0, principal: 0, pnl: 0, pnlPct: 0, cumulativeDividends: 0, cumulativeRedeemed: 0, cumulativeCharges: 0, expectedInterest: 0, maturityTotal: 0, totalDays: 0, elapsedDays: 0, remainingDays: null, progressPct: 0, isMatured: false, impliedApr: 0 };
+    const s = st || state;
     const isFD = inv.type === 'FIXED_DEPOSIT';
     const isTBill = inv.type === 'TBILL';
+    const isInsurance = inv.type === 'INSURANCE';
     const isTerm = isFD || isTBill;
     const principal = Math.max(0, round2(inv.principal || 0));
     const faceValue = inv.faceValue ? Math.max(0, round2(inv.faceValue)) : null;
     const apr = Number(inv.apr || 0);
+
+    if (isInsurance) {
+      const accountValue = Math.max(0, round2(inv.currentValue != null ? inv.currentValue : 0));
+      const surrenderValue = inv.surrenderValue != null ? Math.max(0, round2(inv.surrenderValue)) : accountValue;
+      const fpdaBalance = Math.max(0, round2(inv.fpdaBalance || 0));
+      const cumulativeDividends = Math.max(0, round2(inv.cumulativeDividends || 0));
+      const cumulativeRedeemed = Math.max(0, round2(inv.cumulativeRedeemed || 0));
+      const cumulativeCharges = Math.max(0, round2(inv.cumulativeCharges || 0));
+      const valMode = (s && s.meta && s.meta.policyValuationMode) === 'SURRENDER' ? 'SURRENDER' : 'ACCOUNT';
+      const basePolicyVal = valMode === 'SURRENDER' ? surrenderValue : accountValue;
+      const marketValue = round2(basePolicyVal + fpdaBalance);
+      // Total Policy Return: (Account Value - Principal) + ALL historical cumulative dividends (never drops on FPDA redeem!)
+      const pnl = round2((accountValue - principal) + cumulativeDividends);
+      const pnlPct = principal > 0 ? round2((pnl / principal) * 100) : 0;
+      return {
+        isTerm: false,
+        isFD: false,
+        isTBill: false,
+        isInsurance: true,
+        valuationMode: valMode,
+        principal,
+        accountValue,
+        surrenderValue,
+        fpdaBalance,
+        marketValue,
+        faceValue: null,
+        pnl,
+        pnlPct,
+        cumulativeDividends,
+        cumulativeRedeemed,
+        cumulativeCharges,
+        expectedInterest: 0,
+        impliedApr: 0,
+        maturityTotal: marketValue,
+        totalDays: 0,
+        elapsedDays: 0,
+        remainingDays: null,
+        progressPct: 0,
+        isMatured: false
+      };
+    }
 
     const parseISO = (iso) => {
       if (!iso) return null;
@@ -2094,11 +2200,18 @@
       isTerm,
       isFD,
       isTBill,
+      isInsurance: false,
       principal,
+      accountValue: marketValue,
+      surrenderValue: marketValue,
+      fpdaBalance: 0,
       marketValue,
       faceValue,
       pnl,
       pnlPct,
+      cumulativeDividends: Math.max(0, round2(inv.cumulativeDividends || 0)),
+      cumulativeRedeemed: 0,
+      cumulativeCharges: 0,
       expectedInterest,
       impliedApr,
       maturityTotal,
@@ -2205,7 +2318,227 @@
     const t = String(rawType || '').toUpperCase().trim();
     if (t === 'FIXED_DEPOSIT' || t === 'FD' || t === 'DEPOSIT') return 'FIXED_DEPOSIT';
     if (t === 'TBILL' || t === 'T-BILL' || t === 'BOND' || t === 'TREASURY' || t === 'BILL') return 'TBILL';
+    if (t === 'INSURANCE' || t === 'POLICY' || t === 'ILAS' || t === 'SAVINGS_INSURANCE') return 'INSURANCE';
     return 'STOCK_ETF';
+  }
+
+  function findMatchingPolicy(list, policyNo, name) {
+    const pno = String(policyNo || '').trim().toUpperCase();
+    const nm = String(name || '').trim().toUpperCase();
+    if (pno) {
+      const byNo = list.find((x) => x.type === 'INSURANCE' && String(x.policyNo || '').trim().toUpperCase() === pno);
+      if (byNo) return byNo;
+    }
+    if (nm) {
+      const byNm = list.find((x) => x.type === 'INSURANCE' && String(x.name || '').trim().toUpperCase() === nm);
+      if (byNm) return byNm;
+    }
+    return null;
+  }
+
+  function parsePolicySyncPayload(rawInput) {
+    let obj = rawInput;
+    if (typeof rawInput === 'string') {
+      let cleaned = rawInput.trim();
+      const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fence && fence[1]) cleaned = fence[1].trim();
+      obj = JSON.parse(cleaned);
+    }
+    if (!obj || typeof obj !== 'object') {
+      throw new Error('JSON 根結構必須為物件');
+    }
+    const rawList = Array.isArray(obj.policies)
+      ? obj.policies
+      : (obj.policyNo || obj.accountValue != null ? [obj] : []);
+    if (!rawList.length) {
+      throw new Error('找不到 policies 陣列或保單欄位（policyNo / accountValue）');
+    }
+    const policies = rawList.map((p) => {
+      const policyNo = String(p.policyNo || p.policyNumber || p.code || '').trim().toUpperCase();
+      const insurer = String(p.insurer || p.company || obj.insurer || '保險公司').trim();
+      const name = String(p.name || p.planName || (insurer + (policyNo ? ' ' + policyNo : ' 保單'))).trim();
+      const currency = String(p.currency || 'USD').trim().toUpperCase();
+      const accountValue = Math.max(0, round2(cleanNumeric(p.accountValue != null ? p.accountValue : p.currentValue)));
+      const surrenderValue = p.surrenderValue != null ? Math.max(0, round2(cleanNumeric(p.surrenderValue))) : accountValue;
+      const fpdaBalance = p.fpdaBalance != null ? Math.max(0, round2(cleanNumeric(p.fpdaBalance))) : null;
+      const principal = p.principal != null ? Math.max(0, round2(cleanNumeric(p.principal))) : null;
+      const periodPremiumPaid = Math.max(0, round2(cleanNumeric(p.periodPremiumPaid || 0)));
+      const periodDividends = Math.max(0, round2(cleanNumeric(p.periodDividends || 0)));
+      const cumulativeDividends = p.cumulativeDividends != null ? Math.max(0, round2(cleanNumeric(p.cumulativeDividends))) : null;
+      const periodCharges = Math.max(0, round2(cleanNumeric(p.periodCharges || 0)));
+      const cumulativeCharges = p.cumulativeCharges != null ? Math.max(0, round2(cleanNumeric(p.cumulativeCharges))) : null;
+      const dividendTarget = String(p.dividendTarget || 'FPDA').toUpperCase();
+      const subHoldings = Array.isArray(p.subHoldings) ? p.subHoldings.map((h) => ({
+        code: String(h.code || h.ticker || '').trim().toUpperCase(),
+        name: String(h.name || h.code || '底層基金').trim(),
+        group: String(h.group || '').trim(),
+        units: h.units != null ? round4(cleanNumeric(h.units)) : null,
+        unitPrice: h.unitPrice != null ? round4(cleanNumeric(h.unitPrice)) : null,
+        value: Math.max(0, round2(cleanNumeric(h.value))),
+        weightPct: h.weightPct != null ? round2(cleanNumeric(h.weightPct)) : null,
+        currency: String(h.currency || currency).trim().toUpperCase()
+      })) : [];
+      return {
+        insurer,
+        policyNo,
+        name,
+        currency,
+        startDate: p.startDate || null,
+        statementDate: p.statementDate || obj.statementDate || todayISO(),
+        principal,
+        accountValue,
+        surrenderValue,
+        fpdaBalance,
+        periodPremiumPaid,
+        periodDividends,
+        cumulativeDividends,
+        dividendTarget,
+        periodCharges,
+        cumulativeCharges,
+        nextPremiumAmount: p.nextPremiumAmount != null ? Math.max(0, round2(cleanNumeric(p.nextPremiumAmount))) : null,
+        medicalRiderAmount: p.medicalRiderAmount != null ? Math.max(0, round2(cleanNumeric(p.medicalRiderAmount))) : null,
+        savingsEndYear: p.savingsEndYear != null ? Number(p.savingsEndYear) : null,
+        paymentFrequency: p.paymentFrequency ? String(p.paymentFrequency).toUpperCase() : null,
+        nextDueDate: p.nextDueDate || null,
+        note: String(p.note || '').trim(),
+        subHoldings
+      };
+    });
+    const statementDate = obj.statementDate || (policies[0] && policies[0].statementDate) || todayISO();
+    const label = String(obj.label || `保單結單同步 (${statementDate})`).trim();
+    return {
+      kind: 'POLICY',
+      schema: 'wealth-policy-sync-v1',
+      statementDate,
+      label,
+      policies
+    };
+  }
+
+  function parseStatementSyncPayload(rawInput) {
+    let obj = rawInput;
+    if (typeof rawInput === 'string') {
+      let cleaned = rawInput.trim();
+      const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fence && fence[1]) cleaned = fence[1].trim();
+      obj = JSON.parse(cleaned);
+    }
+    if (!obj || typeof obj !== 'object') {
+      throw new Error('JSON 根結構必須為物件');
+    }
+    const isPolicy = obj.schema === 'wealth-policy-sync-v1'
+      || Array.isArray(obj.policies)
+      || (Boolean(obj.policyNo || obj.policyNumber) && !Array.isArray(obj.positions));
+    if (isPolicy) {
+      return parsePolicySyncPayload(obj);
+    }
+    const brokerParsed = parseBrokerSyncPayload(obj);
+    return Object.assign({ kind: 'BROKER' }, brokerParsed);
+  }
+
+  function previewPolicySync(parsed, st) {
+    const s = st || state;
+    const invs = s.investments || [];
+    const diffs = (parsed.policies || []).map((p) => {
+      const existing = findMatchingPolicy(invs, p.policyNo, p.name);
+      const dupStmt = Boolean(existing && existing.lastStatementDate && p.statementDate && existing.lastStatementDate === p.statementDate);
+      if (existing) {
+        return {
+          action: 'UPDATE',
+          existingId: existing.id,
+          dupStmt,
+          insurer: p.insurer || existing.insurer,
+          policyNo: p.policyNo || existing.policyNo,
+          name: existing.name || p.name,
+          currency: p.currency,
+          before: {
+            accountValue: round2(existing.currentValue || 0),
+            surrenderValue: existing.surrenderValue != null ? round2(existing.surrenderValue) : round2(existing.currentValue || 0),
+            fpdaBalance: round2(existing.fpdaBalance || 0),
+            cumulativeDividends: round2(existing.cumulativeDividends || 0)
+          },
+          after: {
+            accountValue: p.accountValue,
+            surrenderValue: p.surrenderValue,
+            fpdaBalance: p.fpdaBalance != null ? p.fpdaBalance : round2((existing.fpdaBalance || 0) + (!dupStmt && p.dividendTarget === 'FPDA' ? p.periodDividends : 0)),
+            periodDividends: p.periodDividends,
+            periodCharges: p.periodCharges,
+            subCount: (p.subHoldings || []).length
+          }
+        };
+      }
+      return {
+        action: 'CREATE',
+        existingId: null,
+        dupStmt: false,
+        insurer: p.insurer,
+        policyNo: p.policyNo,
+        name: p.name,
+        currency: p.currency,
+        before: null,
+        after: {
+          accountValue: p.accountValue,
+          surrenderValue: p.surrenderValue,
+          fpdaBalance: p.fpdaBalance != null ? p.fpdaBalance : (p.dividendTarget === 'FPDA' ? p.periodDividends : 0),
+          periodDividends: p.periodDividends,
+          periodCharges: p.periodCharges,
+          subCount: (p.subHoldings || []).length
+        }
+      };
+    });
+    return {
+      diffs,
+      counts: {
+        create: diffs.filter((d) => d.action === 'CREATE').length,
+        update: diffs.filter((d) => d.action === 'UPDATE').length
+      }
+    };
+  }
+
+  function getScheduledRuleStatus(rule, refISO) {
+    if (!rule) return { isDone: false, isDue: false, freqLabel: '手動', dueBadge: '' };
+    const today = refISO || todayISO();
+    const parts = today.split('-').map(Number);
+    const curY = parts[0];
+    const curM = parts[1];
+    const curD = parts[2];
+    const curYM = today.slice(0, 7);
+    const last = String(rule.lastExecutedDate || '');
+    const freq = rule.frequency || 'MONTHLY';
+
+    if (freq === 'MANUAL') {
+      return { isDone: false, isDue: false, freqLabel: '手動執行', dueBadge: '手動' };
+    }
+    if (freq === 'YEARLY') {
+      const m = Math.min(12, Math.max(1, Number(rule.dueMonth || 1)));
+      const d = Math.min(28, Math.max(1, Number(rule.dueDay || 1)));
+      const doneThisYear = last.startsWith(String(curY) + '-');
+      const targetDate = new Date(curY, m - 1, d);
+      const todayDate = new Date(curY, curM - 1, curD);
+      const diffDays = Math.round((targetDate.getTime() - todayDate.getTime()) / 86400000);
+      const isDue = !doneThisYear && diffDays <= 30;
+      const dueBadge = doneThisYear ? '今年已完成' : (diffDays < 0 ? `已過期 ${Math.abs(diffDays)} 天` : diffDays === 0 ? '今日到期' : diffDays <= 30 ? `${diffDays} 天後到期` : `${m}月${d}日`);
+      return { isDone: doneThisYear, isDue, diffDays, freqLabel: `每年 ${m}月${d}日`, dueBadge };
+    }
+    // MONTHLY
+    const d = Math.min(28, Math.max(1, Number(rule.dueDay || 1)));
+    const doneThisMonth = last.startsWith(curYM);
+    const isPastOrNear = curD >= Math.max(1, d - 5);
+    const isDue = !doneThisMonth;
+    const dueBadge = doneThisMonth ? '本月已完成' : (curD > d ? `每月 ${d} 日` : curD === d ? '今日到期' : `每月 ${d} 日`);
+    return { isDone: doneThisMonth, isDue, isPastOrNear, freqLabel: `每月 ${d} 日`, dueBadge };
+  }
+
+  function getPendingScheduledCount(st) {
+    const s = st || state;
+    const today = todayISO();
+    let cnt = 0;
+    (s.splitRules || []).forEach((r) => {
+      if (r.enabled === false) return;
+      const stInfo = getScheduledRuleStatus(r, today);
+      if (stInfo.isDue) cnt++;
+    });
+    return cnt;
   }
 
   function parseBrokerSyncPayload(rawInput) {
@@ -2524,6 +2857,11 @@
     getDcaStatus,
     parseBrokerSyncPayload,
     previewBrokerSync,
+    parsePolicySyncPayload,
+    parseStatementSyncPayload,
+    previewPolicySync,
+    getScheduledRuleStatus,
+    getPendingScheduledCount,
     checkAccountDeductions,
     getCreditCardCycle,
     getAutoCardBillingBucket,
@@ -2619,6 +2957,14 @@
       draft.meta.fontScale = nextScale;
       state = draft;
       applyFontScaleToDOM(nextScale);
+      notify();
+    },
+
+    setPolicyValuationMode(mode) {
+      const nextMode = mode === 'SURRENDER' ? 'SURRENDER' : 'ACCOUNT';
+      const draft = cloneState();
+      draft.meta.policyValuationMode = nextMode;
+      state = draft;
       notify();
     },
 
@@ -3643,6 +3989,24 @@
           if (rTx && rTx.cardReimbursement) rTx.cardReimbursement.cleared = false;
         });
       }
+      if (tx.pairedTxId) {
+        const pairIdx = draft.transactions.findIndex((t) => t.id === tx.pairedTxId);
+        applyTransactionEffect(draft, tx, -1);
+        draft.transactions.splice(idx, 1);
+        if (pairIdx !== -1) {
+          const adjIdx = pairIdx > idx ? pairIdx - 1 : pairIdx;
+          if (draft.transactions[adjIdx]) {
+            applyTransactionEffect(draft, draft.transactions[adjIdx], -1);
+            draft.transactions.splice(adjIdx, 1);
+            state = draft;
+            notify();
+            return { deleted: 2, mode: 'PAIRED_POLICY_DELETE' };
+          }
+        }
+        state = draft;
+        notify();
+        return { deleted: 1, mode: 'SINGLE' };
+      }
       applyTransactionEffect(draft, tx, -1);
       draft.transactions.splice(idx, 1);
       state = draft;
@@ -3650,24 +4014,39 @@
       return { deleted: 1, mode: 'SINGLE' };
     },
 
-    // ---- Salary Split Rules (Batch Flow + Full Cross-Currency & Same-Bank FX Support) ----
+    // ---- Scheduled & Recurring Rules Engine (預約與週期帳務: INCOME / TRANSFER / EXPENSE / POLICY) ----
     addSplitRule(payload) {
       const draft = cloneState();
+      const freq = payload.frequency || 'MONTHLY';
       const rule = {
         id: uid('sr'),
-        name: (payload.name || '新分流項目').trim(),
+        name: (payload.name || '新預約項目').trim(),
         enabled: payload.enabled !== false,
         type: payload.type || 'TRANSFER',
+        frequency: freq,
+        dueDay: Math.min(28, Math.max(1, Number(payload.dueDay || 1))),
+        dueMonth: Math.min(12, Math.max(1, Number(payload.dueMonth || 1))),
+        lastExecutedDate: payload.lastExecutedDate || null,
+        budgetScope: payload.budgetScope || (freq === 'YEARLY' ? 'YEARLY_ONLY' : 'BOTH'),
         amount: Math.abs(round2(payload.amount || 0)),
         currency: payload.currency || draft.meta.baseCurrency,
         settledAmount: payload.settledAmount != null && Number(payload.settledAmount) > 0 ? Math.abs(round2(payload.settledAmount)) : null,
         toCurrency: payload.toCurrency || null,
+        accountKind: payload.accountKind === 'CARD' ? 'CARD' : 'ACCOUNT',
         fromAccountId: payload.fromAccountId || null,
         fromBalanceId: payload.fromBalanceId || null,
         toAccountId: payload.toAccountId || null,
         toBalanceId: payload.toBalanceId || null,
         categoryId: payload.categoryId || null,
-        poolId: payload.poolId || 'pool_liquid'
+        subCategoryId: payload.subCategoryId || null,
+        subCategoryName: payload.subCategoryName || '',
+        poolId: payload.poolId || 'pool_liquid',
+        policyId: payload.policyId || null,
+        medicalRiderAmount: Math.max(0, round2(payload.medicalRiderAmount || 0)),
+        medicalCategoryId: payload.medicalCategoryId || 'cat_health',
+        medicalPoolId: payload.medicalPoolId || null,
+        savingsEndYear: payload.savingsEndYear ? Number(payload.savingsEndYear) : null,
+        fpdaSourcePolicyId: payload.fpdaSourcePolicyId || null
       };
       draft.splitRules.push(rule);
       state = draft;
@@ -3681,9 +4060,12 @@
       if (!r) return;
       Object.assign(r, patch);
       if (patch.amount != null) r.amount = Math.abs(round2(patch.amount));
+      if (patch.medicalRiderAmount != null) r.medicalRiderAmount = Math.max(0, round2(patch.medicalRiderAmount));
       if ('settledAmount' in patch) {
         r.settledAmount = patch.settledAmount != null && Number(patch.settledAmount) > 0 ? Math.abs(round2(patch.settledAmount)) : null;
       }
+      if ('dueDay' in patch) r.dueDay = Math.min(28, Math.max(1, Number(patch.dueDay || 1)));
+      if ('dueMonth' in patch) r.dueMonth = Math.min(12, Math.max(1, Number(patch.dueMonth || 1)));
       state = draft;
       notify();
     },
@@ -3698,6 +4080,7 @@
     executeSplitRules(selectedItems) {
       const draft = cloneState();
       const today = todayISO();
+      const curYear = Number(today.slice(0, 4));
       const time = nowTimeHM();
       let count = 0;
 
@@ -3707,17 +4090,21 @@
         return (balId ? a.balances.find((b) => b.id === balId) : null) || a.balances[0];
       };
 
+      const findCard = (cardId) => (cardId ? draft.cards.find((c) => c.id === cardId) : null);
+
       selectedItems.forEach((item) => {
         const rule = draft.splitRules.find((r) => r.id === item.ruleId);
         if (!rule) return;
         const amt = Math.abs(round2(item.amount != null ? item.amount : rule.amount));
-        if (amt <= 0) return;
+        const medAmtRaw = item.medicalRiderAmount != null ? item.medicalRiderAmount : (rule.medicalRiderAmount || 0);
+        const medAmt = Math.max(0, round2(medAmtRaw));
 
-        let tx;
+        if (rule.type !== 'POLICY' && amt <= 0) return;
+
         if (rule.type === 'INCOME') {
           const toBal = findBal(rule.toAccountId, rule.toBalanceId);
           const cur = (toBal && toBal.currency) || rule.currency || draft.meta.baseCurrency;
-          tx = {
+          const tx = {
             id: uid('tx'),
             type: 'INCOME',
             title: rule.name,
@@ -3729,36 +4116,164 @@
             accountId: rule.toAccountId,
             balanceId: rule.toBalanceId,
             categoryId: rule.categoryId || 'cat_salary',
-            subCategoryId: null,
-            subCategoryName: '',
+            subCategoryId: rule.subCategoryId || null,
+            subCategoryName: rule.subCategoryName || '',
             poolId: rule.poolId || 'pool_liquid',
             date: today,
             time,
-            note: '發薪分流批次入帳'
+            note: '週期預約入帳'
           };
+          applyTransactionEffect(draft, tx, 1);
+          draft.transactions.unshift(tx);
+          rule.lastExecutedDate = today;
+          count++;
         } else if (rule.type === 'EXPENSE') {
-          const fromBal = findBal(rule.fromAccountId, rule.fromBalanceId);
-          const cur = (fromBal && fromBal.currency) || rule.currency || draft.meta.baseCurrency;
-          tx = {
+          const isCard = rule.accountKind === 'CARD';
+          const cardObj = isCard ? findCard(rule.fromAccountId) : null;
+          const fromBal = !isCard ? findBal(rule.fromAccountId, rule.fromBalanceId) : null;
+          const payCur = isCard ? ((cardObj && cardObj.currency) || rule.currency || draft.meta.baseCurrency) : ((fromBal && fromBal.currency) || rule.currency || draft.meta.baseCurrency);
+          const ruleCur = rule.currency || payCur;
+          const settledAmt = ruleCur === payCur ? amt : convertBetweenCurrencies(amt, ruleCur, payCur, draft);
+          const tx = {
             id: uid('tx'),
             type: 'EXPENSE',
             title: rule.name,
             amount: amt,
-            currency: cur,
-            settledAmount: amt,
-            settledCurrency: cur,
-            accountKind: 'ACCOUNT',
+            currency: ruleCur,
+            settledAmount: settledAmt,
+            settledCurrency: payCur,
+            accountKind: isCard ? 'CARD' : 'ACCOUNT',
             accountId: rule.fromAccountId,
-            balanceId: rule.fromBalanceId,
+            balanceId: isCard ? null : rule.fromBalanceId,
+            billingBucket: isCard ? getAutoCardBillingBucket(cardObj, today) : null,
             categoryId: rule.categoryId || 'cat_home',
-            subCategoryId: null,
-            subCategoryName: '',
+            subCategoryId: rule.subCategoryId || null,
+            subCategoryName: rule.subCategoryName || '',
             poolId: rule.poolId || 'pool_liquid',
+            budgetScope: rule.budgetScope || 'BOTH',
             date: today,
             time,
-            note: '發薪分流固定支出'
+            note: rule.frequency === 'YEARLY' ? '年度預約固定支出' : '週期預約支出'
           };
+          applyTransactionEffect(draft, tx, 1);
+          draft.transactions.unshift(tx);
+          rule.lastExecutedDate = today;
+          count++;
+        } else if (rule.type === 'POLICY') {
+          const pol = draft.investments.find((x) => x.id === rule.policyId);
+          const polCur = (pol && pol.currency) || rule.currency || draft.meta.baseCurrency;
+          const savingsEnded = Boolean(rule.savingsEndYear && curYear > Number(rule.savingsEndYear));
+          const savingsAmt = savingsEnded ? 0 : amt;
+          const totalDue = round2(savingsAmt + medAmt);
+          if (totalDue <= 0) return;
+
+          const isCard = rule.accountKind === 'CARD';
+          const cardObj = isCard ? findCard(rule.fromAccountId) : null;
+          const fromBal = !isCard ? findBal(rule.fromAccountId, rule.fromBalanceId) : null;
+          const payCur = isCard ? ((cardObj && cardObj.currency) || polCur) : ((fromBal && fromBal.currency) || polCur);
+
+          // Optional cross-policy FPDA redeem
+          let fpdaUsed = 0;
+          let fpdaSrcId = null;
+          let fpdaSrcName = '';
+          if (item.fpdaRedeemAmount && Number(item.fpdaRedeemAmount) > 0 && item.fpdaSourcePolicyId) {
+            const srcPol = draft.investments.find((x) => x.id === item.fpdaSourcePolicyId);
+            if (srcPol && Number(srcPol.fpdaBalance || 0) > 0) {
+              const reqInSrcCur = convertBetweenCurrencies(Number(item.fpdaRedeemAmount), polCur, srcPol.currency, draft);
+              const actualInSrcCur = Math.min(round2(srcPol.fpdaBalance), round2(reqInSrcCur));
+              if (actualInSrcCur > 0) {
+                fpdaUsed = convertBetweenCurrencies(actualInSrcCur, srcPol.currency, polCur, draft);
+                fpdaSrcId = srcPol.id;
+                fpdaSrcName = srcPol.name;
+                // store exact source currency amount for accurate balance deduction
+                item._fpdaSrcCurAmt = actualInSrcCur;
+              }
+            }
+          }
+
+          // Split FPDA offset across savings first, then medical (so cashPaid across both txs sums cleanly to totalDue - fpdaUsed)
+          const fpdaOnSavings = Math.min(savingsAmt, fpdaUsed);
+          const fpdaOnMed = Math.min(medAmt, Math.max(0, round2(fpdaUsed - fpdaOnSavings)));
+          const cashForSavings = Math.max(0, round2(savingsAmt - fpdaOnSavings));
+          const cashForMed = Math.max(0, round2(medAmt - fpdaOnMed));
+          const bScope = rule.budgetScope || (rule.frequency === 'YEARLY' ? 'YEARLY_ONLY' : 'BOTH');
+
+          const contribTxId = savingsAmt > 0 ? uid('tx_pol') : null;
+          const medTxId = medAmt > 0 ? uid('tx_polmed') : null;
+
+          if (savingsAmt > 0) {
+            const cashSettled = convertBetweenCurrencies(cashForSavings, polCur, payCur, draft);
+            const fpdaNote = fpdaSrcId ? `（已以 ${fpdaSrcName} FPDA 抵扣 ${formatMoney(fpdaUsed, polCur, { privacy: false })}）` : '';
+            const cTx = {
+              id: contribTxId,
+              pairedTxId: medTxId,
+              type: 'POLICY_CONTRIB',
+              title: `保單供款 · ${pol ? pol.name : rule.name}`,
+              amount: savingsAmt,
+              currency: polCur,
+              settledAmount: convertBetweenCurrencies(savingsAmt, polCur, payCur, draft),
+              settledCurrency: payCur,
+              cashPaidAmount: cashForSavings,
+              cashPaidSettled: cashSettled,
+              accountKind: isCard ? 'CARD' : 'ACCOUNT',
+              accountId: rule.fromAccountId,
+              balanceId: isCard ? null : rule.fromBalanceId,
+              billingBucket: isCard ? getAutoCardBillingBucket(cardObj, today) : null,
+              linkedPolicyId: pol ? pol.id : null,
+              linkedPolicyName: pol ? pol.name : rule.name,
+              policyPrincipalDelta: savingsAmt,
+              policyValueDelta: pol && pol.policyNo === 'B423625541' ? 0 : savingsAmt,
+              fpdaRedeem: fpdaSrcId ? { sourcePolicyId: fpdaSrcId, sourcePolicyName: fpdaSrcName, amount: item._fpdaSrcCurAmt, amountInTargetCur: fpdaUsed } : null,
+              poolId: rule.poolId || 'pool_invest',
+              budgetScope: bScope,
+              date: today,
+              time,
+              note: `${rule.name}${medAmt > 0 ? '（儲蓄主約）' : ''}${fpdaNote}`
+            };
+            applyTransactionEffect(draft, cTx, 1);
+            draft.transactions.unshift(cTx);
+            count++;
+          }
+
+          if (medAmt > 0) {
+            const medCashSettled = convertBetweenCurrencies(cashForMed, polCur, payCur, draft);
+            const mTx = {
+              id: medTxId,
+              pairedTxId: contribTxId,
+              type: 'EXPENSE',
+              title: `${rule.name}（醫療保障）`,
+              amount: medAmt,
+              currency: polCur,
+              settledAmount: medCashSettled,
+              settledCurrency: payCur,
+              accountKind: isCard ? 'CARD' : 'ACCOUNT',
+              accountId: rule.fromAccountId,
+              balanceId: isCard ? null : rule.fromBalanceId,
+              billingBucket: isCard ? getAutoCardBillingBucket(cardObj, today) : null,
+              categoryId: rule.medicalCategoryId || 'cat_health',
+              subCategoryId: 'sub_hl_2',
+              subCategoryName: '保費支出',
+              poolId: rule.medicalPoolId || rule.poolId || 'pool_reserve',
+              budgetScope: bScope,
+              date: today,
+              time,
+              note: `保單拆單醫療附加費${fpdaOnMed > 0 ? `（FPDA 已抵扣 ${formatMoney(fpdaOnMed, polCur, { privacy: false })}）` : ''}`
+            };
+            // If savingsAmt === 0 (after savingsEndYear) and FPDA redeemed directly for medical
+            if (savingsAmt === 0 && fpdaSrcId && item._fpdaSrcCurAmt > 0) {
+              const srcPol = draft.investments.find((x) => x.id === fpdaSrcId);
+              if (srcPol) {
+                srcPol.fpdaBalance = Math.max(0, round2((srcPol.fpdaBalance || 0) - item._fpdaSrcCurAmt));
+                srcPol.cumulativeRedeemed = Math.max(0, round2((srcPol.cumulativeRedeemed || 0) + item._fpdaSrcCurAmt));
+              }
+            }
+            applyTransactionEffect(draft, mTx, 1);
+            draft.transactions.unshift(mTx);
+            count++;
+          }
+          rule.lastExecutedDate = today;
         } else {
+          // TRANSFER
           const fromBal = findBal(rule.fromAccountId, rule.fromBalanceId);
           const toBal = findBal(rule.toAccountId, rule.toBalanceId);
           const fromCur = (fromBal && fromBal.currency) || rule.currency || draft.meta.baseCurrency;
@@ -3775,7 +4290,7 @@
             }
           }
           const isSameBank = Boolean(rule.fromAccountId && rule.fromAccountId === rule.toAccountId);
-          tx = {
+          const tx = {
             id: uid('tx'),
             type: 'TRANSFER',
             title: rule.name,
@@ -3796,14 +4311,14 @@
             date: today,
             time,
             note: isFx
-              ? (isSameBank ? `發薪分流同行外幣兌換 (${fromCur} ➔ ${toCur})` : `發薪分流跨幣種轉撥 (${fromCur} ➔ ${toCur})`)
-              : '發薪分流帳戶轉撥'
+              ? (isSameBank ? `預約同行外幣兌換 (${fromCur} ➔ ${toCur})` : `預約跨幣種轉撥 (${fromCur} ➔ ${toCur})`)
+              : '週期預約帳戶轉撥'
           };
+          applyTransactionEffect(draft, tx, 1);
+          draft.transactions.unshift(tx);
+          rule.lastExecutedDate = today;
+          count++;
         }
-
-        applyTransactionEffect(draft, tx, 1);
-        draft.transactions.unshift(tx);
-        count++;
       });
 
       if (count > 0) {
@@ -3874,8 +4389,17 @@
         maturityDate: payload.maturityDate || null,
         closedDate: null,
         realizedPnl: 0,
-        cumulativeDividends: 0,
+        cumulativeDividends: Math.max(0, round2(payload.cumulativeDividends || 0)),
         cumulativeFees: fee,
+        insurer: (payload.insurer || '').trim(),
+        policyNo: (payload.policyNo || '').trim().toUpperCase(),
+        surrenderValue: payload.surrenderValue != null ? Math.max(0, round2(payload.surrenderValue)) : (type === 'INSURANCE' ? initVal : null),
+        fpdaBalance: Math.max(0, round2(payload.fpdaBalance || 0)),
+        cumulativeRedeemed: Math.max(0, round2(payload.cumulativeRedeemed || 0)),
+        cumulativeCharges: Math.max(0, round2(payload.cumulativeCharges || 0)),
+        subHoldings: Array.isArray(payload.subHoldings) ? payload.subHoldings : [],
+        policySchedule: payload.policySchedule || null,
+        lastStatementDate: payload.lastStatementDate || null,
         linkedAccountId: resolvedLinkedAccId,
         linkedBalanceId: resolvedLinkedBalId,
         dca: payload.dca || null,
@@ -3913,6 +4437,15 @@
       if ('linkedAccountId' in patch) inv.linkedAccountId = patch.linkedAccountId || null;
       if ('linkedBalanceId' in patch) inv.linkedBalanceId = patch.linkedBalanceId || null;
       if ('dca' in patch) inv.dca = patch.dca || null;
+      if ('insurer' in patch) inv.insurer = String(patch.insurer || '').trim();
+      if ('policyNo' in patch) inv.policyNo = String(patch.policyNo || '').trim().toUpperCase();
+      if ('surrenderValue' in patch) inv.surrenderValue = patch.surrenderValue != null && Number.isFinite(Number(patch.surrenderValue)) ? Math.max(0, round2(patch.surrenderValue)) : null;
+      if ('fpdaBalance' in patch && Number.isFinite(Number(patch.fpdaBalance))) inv.fpdaBalance = Math.max(0, round2(patch.fpdaBalance));
+      if ('cumulativeDividends' in patch && Number.isFinite(Number(patch.cumulativeDividends))) inv.cumulativeDividends = Math.max(0, round2(patch.cumulativeDividends));
+      if ('cumulativeRedeemed' in patch && Number.isFinite(Number(patch.cumulativeRedeemed))) inv.cumulativeRedeemed = Math.max(0, round2(patch.cumulativeRedeemed));
+      if ('cumulativeCharges' in patch && Number.isFinite(Number(patch.cumulativeCharges))) inv.cumulativeCharges = Math.max(0, round2(patch.cumulativeCharges));
+      if (Array.isArray(patch.subHoldings)) inv.subHoldings = patch.subHoldings;
+      if ('policySchedule' in patch) inv.policySchedule = patch.policySchedule || null;
       if (patch.note != null) inv.note = String(patch.note).trim();
       if (patch.status != null) inv.status = patch.status;
       inv.lastUpdated = todayISO();
@@ -4490,6 +5023,355 @@
       state = draft;
       notify();
       return { snap, createdCnt, updatedCnt, closedCnt, cashUpdated };
+    },
+
+    // ---- Insurance Policy Actions (Premium Payment w/ Split & FPDA Redeem, FPDA Withdraw, Dividend, AI Sync) ----
+    payPolicyPremium(payload) {
+      // payload: { policyId, savingsAmount, medicalAmount, accountKind, fromAccountId, fromBalanceId,
+      //            poolId, medicalPoolId, medicalCategoryId, budgetScope, fpdaSourcePolicyId, fpdaRedeemAmount,
+      //            addValueEqualSavings, note }
+      const draft = cloneState();
+      const pol = draft.investments.find((x) => x.id === payload.policyId);
+      if (!pol) return 0;
+      const today = payload.date || todayISO();
+      const time = nowTimeHM();
+      const polCur = pol.currency || draft.meta.baseCurrency;
+      const savingsAmt = Math.max(0, round2(payload.savingsAmount || 0));
+      const medAmt = Math.max(0, round2(payload.medicalAmount || 0));
+      const totalDue = round2(savingsAmt + medAmt);
+      if (totalDue <= 0) return 0;
+
+      const isCard = payload.accountKind === 'CARD';
+      const cardObj = isCard ? draft.cards.find((c) => c.id === payload.fromAccountId) : null;
+      const fromAcc = !isCard && payload.fromAccountId ? draft.accounts.find((a) => a.id === payload.fromAccountId) : null;
+      const fromBal = fromAcc ? ((payload.fromBalanceId ? fromAcc.balances.find((b) => b.id === payload.fromBalanceId) : null) || fromAcc.balances[0]) : null;
+      const payCur = isCard ? ((cardObj && cardObj.currency) || polCur) : ((fromBal && fromBal.currency) || polCur);
+
+      let fpdaUsedTargetCur = 0;
+      let fpdaSrcCurAmt = 0;
+      let fpdaSrcId = null;
+      let fpdaSrcName = '';
+      if (payload.fpdaSourcePolicyId && Number(payload.fpdaRedeemAmount || 0) > 0) {
+        const srcPol = draft.investments.find((x) => x.id === payload.fpdaSourcePolicyId);
+        if (srcPol && Number(srcPol.fpdaBalance || 0) > 0) {
+          const reqInSrc = convertBetweenCurrencies(Number(payload.fpdaRedeemAmount), polCur, srcPol.currency, draft);
+          fpdaSrcCurAmt = Math.min(round2(srcPol.fpdaBalance), round2(reqInSrc));
+          if (fpdaSrcCurAmt > 0) {
+            fpdaUsedTargetCur = convertBetweenCurrencies(fpdaSrcCurAmt, srcPol.currency, polCur, draft);
+            fpdaSrcId = srcPol.id;
+            fpdaSrcName = srcPol.name;
+          }
+        }
+      }
+
+      const fpdaOnSavings = Math.min(savingsAmt, fpdaUsedTargetCur);
+      const fpdaOnMed = Math.min(medAmt, Math.max(0, round2(fpdaUsedTargetCur - fpdaOnSavings)));
+      const cashForSavings = Math.max(0, round2(savingsAmt - fpdaOnSavings));
+      const cashForMed = Math.max(0, round2(medAmt - fpdaOnMed));
+      const bScope = payload.budgetScope || 'BOTH';
+
+      const contribTxId = savingsAmt > 0 ? uid('tx_pol') : null;
+      const medTxId = medAmt > 0 ? uid('tx_polmed') : null;
+      let createdCount = 0;
+
+      if (savingsAmt > 0) {
+        const cTx = {
+          id: contribTxId,
+          pairedTxId: medTxId,
+          type: 'POLICY_CONTRIB',
+          title: `保單供款 · ${pol.name}`,
+          amount: savingsAmt,
+          currency: polCur,
+          settledAmount: convertBetweenCurrencies(savingsAmt, polCur, payCur, draft),
+          settledCurrency: payCur,
+          cashPaidAmount: cashForSavings,
+          cashPaidSettled: convertBetweenCurrencies(cashForSavings, polCur, payCur, draft),
+          accountKind: isCard ? 'CARD' : 'ACCOUNT',
+          accountId: payload.fromAccountId || null,
+          balanceId: isCard ? null : (fromBal ? fromBal.id : null),
+          billingBucket: isCard ? getAutoCardBillingBucket(cardObj, today) : null,
+          linkedPolicyId: pol.id,
+          linkedPolicyName: pol.name,
+          policyPrincipalDelta: savingsAmt,
+          policyValueDelta: payload.addValueEqualSavings ? savingsAmt : 0,
+          fpdaRedeem: fpdaSrcId ? { sourcePolicyId: fpdaSrcId, sourcePolicyName: fpdaSrcName, amount: fpdaSrcCurAmt, amountInTargetCur: fpdaUsedTargetCur } : null,
+          poolId: payload.poolId || 'pool_invest',
+          budgetScope: bScope,
+          date: today,
+          time,
+          note: (payload.note ? String(payload.note).trim() : `${pol.name} 供款`) + (fpdaSrcId ? `（以 ${fpdaSrcName} FPDA 抵扣 ${formatMoney(fpdaUsedTargetCur, polCur, { privacy: false })}）` : '')
+        };
+        applyTransactionEffect(draft, cTx, 1);
+        draft.transactions.unshift(cTx);
+        createdCount++;
+      }
+
+      if (medAmt > 0) {
+        const mTx = {
+          id: medTxId,
+          pairedTxId: contribTxId,
+          type: 'EXPENSE',
+          title: `${pol.name}（醫療保障）`,
+          amount: medAmt,
+          currency: polCur,
+          settledAmount: convertBetweenCurrencies(cashForMed, polCur, payCur, draft),
+          settledCurrency: payCur,
+          accountKind: isCard ? 'CARD' : 'ACCOUNT',
+          accountId: payload.fromAccountId || null,
+          balanceId: isCard ? null : (fromBal ? fromBal.id : null),
+          billingBucket: isCard ? getAutoCardBillingBucket(cardObj, today) : null,
+          categoryId: payload.medicalCategoryId || 'cat_health',
+          subCategoryId: 'sub_hl_2',
+          subCategoryName: '保費支出',
+          poolId: payload.medicalPoolId || payload.poolId || 'pool_reserve',
+          budgetScope: bScope,
+          date: today,
+          time,
+          note: `醫療保障保費${fpdaOnMed > 0 ? `（FPDA 已抵扣 ${formatMoney(fpdaOnMed, polCur, { privacy: false })}）` : ''}`
+        };
+        if (savingsAmt === 0 && fpdaSrcId && fpdaSrcCurAmt > 0) {
+          const srcPol = draft.investments.find((x) => x.id === fpdaSrcId);
+          if (srcPol) {
+            srcPol.fpdaBalance = Math.max(0, round2((srcPol.fpdaBalance || 0) - fpdaSrcCurAmt));
+            srcPol.cumulativeRedeemed = Math.max(0, round2((srcPol.cumulativeRedeemed || 0) + fpdaSrcCurAmt));
+          }
+        }
+        applyTransactionEffect(draft, mTx, 1);
+        draft.transactions.unshift(mTx);
+        createdCount++;
+      }
+
+      if (createdCount > 0) {
+        state = draft;
+        notify();
+      }
+      return createdCount;
+    },
+
+    redeemPolicyFpda(policyId, payload) {
+      // mode: 'TO_BANK' (提領至銀行) | 'OFFSET_ONLY' (手動抵扣清零，不入銀行)
+      // NEVER reduces cumulativeDividends so overall fund return stays 100% intact!
+      const draft = cloneState();
+      const pol = draft.investments.find((x) => x.id === policyId);
+      if (!pol) return null;
+      const avail = Math.max(0, round2(pol.fpdaBalance || 0));
+      const amt = Math.min(avail, Math.max(0, round2(payload.amount != null ? payload.amount : avail)));
+      if (amt <= 0) return null;
+
+      pol.fpdaBalance = Math.max(0, round2(avail - amt));
+      pol.cumulativeRedeemed = round2((pol.cumulativeRedeemed || 0) + amt);
+      pol.lastUpdated = todayISO();
+
+      if (payload.mode === 'TO_BANK' && payload.toAccountId) {
+        const acc = draft.accounts.find((a) => a.id === payload.toAccountId);
+        if (acc && (acc.balances || []).length) {
+          const bal = (payload.toBalanceId ? acc.balances.find((b) => b.id === payload.toBalanceId) : null)
+            || acc.balances.find((b) => b.currency === pol.currency)
+            || acc.balances[0];
+          if (bal) {
+            const creditAmt = convertBetweenCurrencies(amt, pol.currency, bal.currency, draft);
+            adjustAccountOrCard(draft, 'ACCOUNT', acc.id, bal.id, creditAmt);
+          }
+        }
+      }
+
+      state = draft;
+      notify();
+      return { policy: pol, redeemed: amt };
+    },
+
+    recordPolicyDividend(policyId, payload) {
+      // target: 'FPDA' (存入儲備金戶口) | 'BANK' (直接派入銀行)
+      const draft = cloneState();
+      const pol = draft.investments.find((x) => x.id === policyId);
+      if (!pol) return null;
+      const amt = Math.max(0, round2(payload.amount || 0));
+      if (amt <= 0) return null;
+
+      const today = payload.date || todayISO();
+      pol.cumulativeDividends = round2((pol.cumulativeDividends || 0) + amt);
+      pol.lastUpdated = today;
+
+      if (payload.target === 'BANK' && payload.toAccountId) {
+        const acc = draft.accounts.find((a) => a.id === payload.toAccountId);
+        if (acc && (acc.balances || []).length) {
+          const bal = (payload.toBalanceId ? acc.balances.find((b) => b.id === payload.toBalanceId) : null)
+            || acc.balances.find((b) => b.currency === pol.currency)
+            || acc.balances[0];
+          if (bal) {
+            const creditAmt = convertBetweenCurrencies(amt, pol.currency, bal.currency, draft);
+            const tx = {
+              id: uid('tx_poldiv'),
+              type: 'INCOME',
+              title: `保單派息：${pol.name}`,
+              amount: amt,
+              currency: pol.currency,
+              settledAmount: creditAmt,
+              settledCurrency: bal.currency,
+              accountKind: 'ACCOUNT',
+              accountId: acc.id,
+              balanceId: bal.id,
+              categoryId: 'cat_dividend',
+              subCategoryId: 'sub_dv_3',
+              subCategoryName: '股息分紅',
+              poolId: 'pool_invest',
+              date: today,
+              time: nowTimeHM(),
+              note: payload.note ? String(payload.note).trim() : `${pol.name} 現金股息入帳`
+            };
+            applyTransactionEffect(draft, tx, 1);
+            draft.transactions.unshift(tx);
+          }
+        }
+      } else {
+        pol.fpdaBalance = round2((pol.fpdaBalance || 0) + amt);
+      }
+
+      state = draft;
+      notify();
+      return pol;
+    },
+
+    applyPolicySync(parsed) {
+      const draft = cloneState();
+      const syncDate = parsed.statementDate || todayISO();
+      let createdCnt = 0;
+      let updatedCnt = 0;
+
+      (parsed.policies || []).forEach((p) => {
+        const existing = findMatchingPolicy(draft.investments, p.policyNo, p.name);
+        const isDupStmt = Boolean(existing && existing.lastStatementDate && p.statementDate && existing.lastStatementDate === p.statementDate);
+
+        if (existing) {
+          existing.insurer = p.insurer || existing.insurer;
+          existing.policyNo = p.policyNo || existing.policyNo;
+          existing.currency = p.currency || existing.currency;
+          existing.currentValue = p.accountValue;
+          existing.surrenderValue = p.surrenderValue;
+          if (p.principal != null) {
+            existing.principal = p.principal;
+          }
+          if (p.fpdaBalance != null) {
+            existing.fpdaBalance = p.fpdaBalance;
+          } else if (!isDupStmt && p.dividendTarget === 'FPDA' && p.periodDividends > 0) {
+            existing.fpdaBalance = round2((existing.fpdaBalance || 0) + p.periodDividends);
+          }
+          if (p.cumulativeDividends != null) {
+            existing.cumulativeDividends = Math.max(round2(existing.cumulativeDividends || 0), p.cumulativeDividends);
+          } else if (!isDupStmt && p.periodDividends > 0) {
+            existing.cumulativeDividends = round2((existing.cumulativeDividends || 0) + p.periodDividends);
+          }
+          if (p.cumulativeCharges != null) {
+            existing.cumulativeCharges = p.cumulativeCharges;
+          } else if (!isDupStmt && p.periodCharges > 0) {
+            existing.cumulativeCharges = round2((existing.cumulativeCharges || 0) + p.periodCharges);
+          }
+          if (Array.isArray(p.subHoldings) && p.subHoldings.length > 0) {
+            existing.subHoldings = p.subHoldings;
+          }
+          if (p.nextPremiumAmount != null || p.medicalRiderAmount != null) {
+            existing.policySchedule = Object.assign({}, existing.policySchedule || {}, {
+              frequency: p.paymentFrequency || (existing.policySchedule && existing.policySchedule.frequency) || 'MONTHLY',
+              totalPremium: p.nextPremiumAmount != null ? p.nextPremiumAmount : (existing.policySchedule && existing.policySchedule.totalPremium),
+              medicalRiderAmount: p.medicalRiderAmount != null ? p.medicalRiderAmount : (existing.policySchedule && existing.policySchedule.medicalRiderAmount) || 0,
+              savingsEndYear: p.savingsEndYear != null ? p.savingsEndYear : (existing.policySchedule && existing.policySchedule.savingsEndYear) || null,
+              nextDueDate: p.nextDueDate || (existing.policySchedule && existing.policySchedule.nextDueDate) || null
+            });
+          }
+          if (p.note && !existing.note) existing.note = p.note;
+          existing.lastStatementDate = p.statementDate || syncDate;
+          existing.lastUpdated = p.statementDate || syncDate;
+          updatedCnt++;
+        } else {
+          const initFpda = p.fpdaBalance != null ? p.fpdaBalance : (p.dividendTarget === 'FPDA' ? p.periodDividends : 0);
+          const initDivs = p.cumulativeDividends != null ? p.cumulativeDividends : p.periodDividends;
+          const initCharges = p.cumulativeCharges != null ? p.cumulativeCharges : p.periodCharges;
+          const initPri = p.principal != null ? p.principal : p.accountValue;
+          draft.investments.unshift({
+            id: uid('inv_pol'),
+            name: p.name,
+            ticker: p.policyNo,
+            insurer: p.insurer,
+            policyNo: p.policyNo,
+            type: 'INSURANCE',
+            status: 'ACTIVE',
+            entryMode: 'EXISTING',
+            fundingSource: null,
+            currency: p.currency,
+            principal: initPri,
+            currentValue: p.accountValue,
+            surrenderValue: p.surrenderValue,
+            fpdaBalance: initFpda,
+            cumulativeDividends: initDivs,
+            cumulativeRedeemed: 0,
+            cumulativeCharges: initCharges,
+            shares: null,
+            apr: null,
+            faceValue: null,
+            startDate: p.startDate || syncDate,
+            maturityDate: null,
+            closedDate: null,
+            realizedPnl: 0,
+            cumulativeFees: 0,
+            subHoldings: p.subHoldings || [],
+            policySchedule: (p.nextPremiumAmount != null || p.medicalRiderAmount != null) ? {
+              frequency: p.paymentFrequency || 'MONTHLY',
+              totalPremium: p.nextPremiumAmount || 0,
+              medicalRiderAmount: p.medicalRiderAmount || 0,
+              savingsEndYear: p.savingsEndYear || null,
+              nextDueDate: p.nextDueDate || null
+            } : null,
+            linkedAccountId: null,
+            linkedBalanceId: null,
+            dca: null,
+            dcaHistory: [],
+            lastStatementDate: p.statementDate || syncDate,
+            lastUpdated: p.statementDate || syncDate,
+            note: p.note || `${p.insurer} 保單結單匯入`
+          });
+          createdCnt++;
+        }
+      });
+
+      // Archive snapshot into wealthSnapshots
+      const activeInvs = draft.investments.filter((x) => x.status !== 'CLOSED');
+      let totalPrincipalBase = 0;
+      let totalValueBase = 0;
+      const snapItems = activeInvs.map((inv) => {
+        const m = getInvestmentMetrics(inv, draft);
+        totalPrincipalBase = round2(totalPrincipalBase + convertToBase(m.principal, inv.currency, draft));
+        totalValueBase = round2(totalValueBase + convertToBase(m.marketValue, inv.currency, draft));
+        return {
+          id: inv.id,
+          name: inv.name,
+          ticker: inv.policyNo || inv.ticker || '',
+          type: inv.type,
+          currency: inv.currency,
+          shares: inv.shares,
+          principal: m.principal,
+          currentValue: m.marketValue
+        };
+      });
+
+      const snap = {
+        id: uid('snap'),
+        source: 'POLICY_SYNC',
+        broker: '保單結單',
+        label: parsed.label,
+        date: syncDate,
+        baseCurrency: draft.meta.baseCurrency,
+        totalPrincipalBase,
+        totalValueBase,
+        totalPnlBase: round2(totalValueBase - totalPrincipalBase),
+        note: `保單同步：新增 ${createdCnt} 份、更新 ${updatedCnt} 份`,
+        items: snapItems
+      };
+      draft.wealthSnapshots = draft.wealthSnapshots || [];
+      draft.wealthSnapshots.unshift(snap);
+
+      state = draft;
+      notify();
+      return { snap, createdCnt, updatedCnt };
     },
 
     deleteWealthSnapshot(snapId) {

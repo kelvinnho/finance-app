@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 5 r6 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 6 r1 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -497,6 +497,7 @@
     const [detailCat, setDetailCat] = useState(null);
     const [detailCompareCat, setDetailCompareCat] = useState(null);
     const [detailPool, setDetailPool] = useState(null);
+    const [deferredAnnualOpen, setDeferredAnnualOpen] = useState(false);
 
     const presets = useMemo(() => buildPresetRanges(), []);
     const metrics = useMemo(() => Store.getSummaryMetrics(state), [state]);
@@ -650,6 +651,7 @@
 
       const catMap = new Map();
       const poolMap = new Map();
+      const deferredAnnualItems = [];
 
       // Comparison buckets (MoM or YoY)
       const cmpStart = compareMode === 'YOY' ? cfWindow.yoyStart : cfWindow.momStart;
@@ -678,10 +680,49 @@
         return map.get(cid);
       };
 
+      const addToPoolProgress = (tx, amtBase) => {
+        const bScope = tx.budgetScope || 'BOTH';
+        if (bScope === 'EXCLUDE') return;
+        if (bScope === 'YEARLY_ONLY' && cfGranularity !== 'YEAR') {
+          const pid0 = tx.poolId || (state.pools[0] && state.pools[0].id) || 'pool_liquid';
+          const pObj0 = poolLookup(pid0) || { name: '一般用途', color: '#9CA3AF' };
+          deferredAnnualItems.push({
+            id: tx.id,
+            title: tx.title,
+            date: tx.date,
+            amount: tx.amount,
+            currency: tx.currency,
+            amountBase: amtBase,
+            poolName: pObj0.name,
+            poolColor: pObj0.color || '#9CA3AF',
+            isPolicy: tx.type === 'POLICY_CONTRIB'
+          });
+          return;
+        }
+        const pid = tx.poolId || (state.pools[0] && state.pools[0].id) || 'pool_liquid';
+        const pObj = poolLookup(pid) || { id: pid, name: '一般用途', color: '#9CA3AF' };
+        if (!poolMap.has(pid)) {
+          poolMap.set(pid, { id: pid, name: pObj.name, color: pObj.color || '#9CA3AF', amount: 0, count: 0, txs: [] });
+        }
+        const pe = poolMap.get(pid);
+        pe.amount = Store.round2(pe.amount + amtBase);
+        pe.count += 1;
+        pe.txs.push({ id: tx.id, title: tx.title, date: tx.date, amount: tx.amount, currency: tx.currency, amountBase: amtBase });
+      };
+
       (state.transactions || []).forEach((tx) => {
         if (!tx.date) return;
-        if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') return;
+        if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE' && tx.type !== 'POLICY_CONTRIB') return;
         const amtBase = Store.convertToBase(tx.amount, tx.currency, state);
+
+        // POLICY_CONTRIB: Dual-track rule — NEVER inflates pure consumer expenses / savings rate,
+        // ONLY counts toward funding pool progress bars according to budgetScope.
+        if (tx.type === 'POLICY_CONTRIB') {
+          if (tx.date >= cfWindow.start && tx.date <= cfWindow.end) {
+            addToPoolProgress(tx, amtBase);
+          }
+          return;
+        }
 
         // Previous period (MoM) for header delta
         if (tx.date >= cfWindow.momStart && tx.date <= cfWindow.momEnd) {
@@ -717,16 +758,7 @@
               amountBase: amtBase
             };
           }
-
-          const pid = tx.poolId || (state.pools[0] && state.pools[0].id) || 'pool_liquid';
-          const pObj = poolLookup(pid) || { id: pid, name: '一般用途', color: '#9CA3AF' };
-          if (!poolMap.has(pid)) {
-            poolMap.set(pid, { id: pid, name: pObj.name, color: pObj.color || '#9CA3AF', amount: 0, count: 0, txs: [] });
-          }
-          const pe = poolMap.get(pid);
-          pe.amount = Store.round2(pe.amount + amtBase);
-          pe.count += 1;
-          pe.txs.push({ id: tx.id, title: tx.title, date: tx.date, amount: tx.amount, currency: tx.currency, amountBase: amtBase });
+          addToPoolProgress(tx, amtBase);
         }
 
         if (tx.type === cfTypeTab) {
@@ -849,6 +881,10 @@
         return Store.round2(lim);
       };
 
+      const poolTotalSpent = Store.round2(Array.from(poolMap.values()).reduce((s, p) => s + p.amount, 0));
+      const poolShareDenom = poolTotalSpent > 0 ? poolTotalSpent : exp;
+      const deferredAnnualTotalBase = Store.round2(deferredAnnualItems.reduce((s, x) => s + x.amountBase, 0));
+
       const poolSpending = Array.from(poolMap.values())
         .sort((a, b) => {
           if (b.amount !== a.amount) return b.amount - a.amount;
@@ -861,7 +897,7 @@
           const monthlyLimit = pMeta && Number(pMeta.monthlyLimit || 0) > 0 ? Number(pMeta.monthlyLimit) : null;
           const effectiveLimit = calcEffectiveLimit(monthlyLimit);
           const hasLimit = effectiveLimit > 0;
-          const pct = exp > 0 ? Math.round((p.amount / exp) * 100) : 0;
+          const pct = poolShareDenom > 0 ? Math.round((p.amount / poolShareDenom) * 100) : 0;
           const usagePct = hasLimit ? (p.amount / effectiveLimit) * 100 : 0;
           const isOver = hasLimit && p.amount > effectiveLimit;
           const isWarn = hasLimit && !isOver && usagePct >= 80;
@@ -901,6 +937,8 @@
         targetTotal,
         categories,
         poolSpending,
+        deferredAnnualItems: deferredAnnualItems.sort((a, b) => (a.date < b.date ? 1 : -1)),
+        deferredAnnualTotalBase,
         compare: {
           title: cmpTitle,
           curTotal: targetTotal,
@@ -1043,6 +1081,7 @@
       let fdTotal = 0;
       let tbillTotal = 0;
       let equityTotal = 0;
+      let policyTotal = 0;
 
       const curMap = new Map();
       const addCur = (cur, amount) => {
@@ -1078,23 +1117,25 @@
 
       (state.investments || []).forEach((inv) => {
         if (inv.status === 'CLOSED') return;
-        const m = Store.getInvestmentMetrics(inv);
+        const m = Store.getInvestmentMetrics(inv, state);
         const valB = Store.convertToBase(m.marketValue, inv.currency, state);
         addCur(inv.currency, m.marketValue);
         if (inv.type === 'FIXED_DEPOSIT') fdTotal = Store.round2(fdTotal + valB);
         else if (inv.type === 'TBILL') tbillTotal = Store.round2(tbillTotal + valB);
+        else if (inv.type === 'INSURANCE') policyTotal = Store.round2(policyTotal + valB);
         else equityTotal = Store.round2(equityTotal + valB);
       });
 
-      const grossAssets = Store.round2(metrics.walletTotal + fdTotal + tbillTotal + equityTotal + metrics.pendingReceivables);
+      const grossAssets = Store.round2(metrics.walletTotal + fdTotal + tbillTotal + equityTotal + policyTotal + metrics.pendingReceivables);
       const totalLiabilities = Store.round2(metrics.cardDebt + metrics.pendingPayables);
       const debtRatio = grossAssets > 0 ? Math.round((totalLiabilities / grossAssets) * 100) : 0;
 
-      const assetBaseSum = Math.max(1, metrics.walletTotal + fdTotal + tbillTotal + equityTotal);
+      const assetBaseSum = Math.max(1, metrics.walletTotal + fdTotal + tbillTotal + equityTotal + policyTotal);
       const pctWallet = Math.round((Math.max(0, metrics.walletTotal) / assetBaseSum) * 100);
       const pctFd = Math.round((fdTotal / assetBaseSum) * 100);
       const pctTbill = Math.round((tbillTotal / assetBaseSum) * 100);
-      const pctEquity = Math.max(0, 100 - pctWallet - pctFd - pctTbill);
+      const pctEquity = Math.round((equityTotal / assetBaseSum) * 100);
+      const pctPolicy = Math.max(0, 100 - pctWallet - pctFd - pctTbill - pctEquity);
 
       const curTotalPos = Array.from(curMap.values()).reduce((s, x) => s + Math.max(0, x.baseTotal), 0) || 1;
       const currencies = Array.from(curMap.values())
@@ -1117,6 +1158,7 @@
         fdTotal,
         tbillTotal,
         equityTotal,
+        policyTotal,
         grossAssets,
         totalLiabilities,
         debtRatio,
@@ -1124,6 +1166,7 @@
         pctFd,
         pctTbill,
         pctEquity,
+        pctPolicy,
         currencies,
         walletPools
       };
@@ -1157,6 +1200,14 @@
       let lowRiskValBase = 0;
       let equityCostBase = 0;
       let equityValBase = 0;
+      let policyCount = 0;
+      let policyCostBase = 0;
+      let policyValBase = 0;
+      let policySurrenderBase = 0;
+      let policyFpdaBase = 0;
+      let policyCumDivBase = 0;
+      let policyCumChargesBase = 0;
+      let policyPnlBase = 0;
       let weightedAprNumerator = 0;
       let weightedAprDenom = 0;
       let estAnnualInterestBase = 0;
@@ -1209,6 +1260,19 @@
               unrealizedBase = Store.round2(unrealizedBase + pnlB);
               contribList.push({ id: inv.id, label: inv.ticker || inv.name, name: inv.name, pnlBase: pnlB, pnlPct: m.pnlPct });
             }
+          } else if (inv.type === 'INSURANCE') {
+            policyCount += 1;
+            policyCostBase = Store.round2(policyCostBase + priB);
+            policyValBase = Store.round2(policyValBase + valB);
+            policySurrenderBase = Store.round2(policySurrenderBase + Store.convertToBase(m.surrenderValue, cur, state));
+            policyFpdaBase = Store.round2(policyFpdaBase + Store.convertToBase(m.fpdaBalance, cur, state));
+            policyCumDivBase = Store.round2(policyCumDivBase + Store.convertToBase(m.cumulativeDividends, cur, state));
+            policyCumChargesBase = Store.round2(policyCumChargesBase + Store.convertToBase(m.cumulativeCharges, cur, state));
+            const polPnlB = Store.convertToBase(m.pnl, cur, state);
+            policyPnlBase = Store.round2(policyPnlBase + polPnlB);
+            const polUnrealB = Store.convertToBase(Store.round2(m.accountValue - m.principal), cur, state);
+            unrealizedBase = Store.round2(unrealizedBase + polUnrealB);
+            contribList.push({ id: inv.id, label: inv.name, name: inv.name, pnlBase: polPnlB, pnlPct: m.pnlPct });
           } else {
             equityCostBase = Store.round2(equityCostBase + priB);
             equityValBase = Store.round2(equityValBase + valB);
@@ -1304,7 +1368,9 @@
       const feeDragPct = activeCostBase > 0 ? Store.round2((totalFeesBase / activeCostBase) * 100) : 0;
 
       const lowRiskPct = activeValBase > 0 ? Math.round((lowRiskValBase / activeValBase) * 100) : 0;
-      const equityPct = activeValBase > 0 ? Math.max(0, 100 - lowRiskPct) : 0;
+      const equityPct = activeValBase > 0 ? Math.round((equityValBase / activeValBase) * 100) : 0;
+      const policyPct = activeValBase > 0 ? Math.max(0, 100 - lowRiskPct - equityPct) : 0;
+      const policyRoiPct = policyCostBase > 0 ? Store.round2((policyPnlBase / policyCostBase) * 100) : 0;
 
       concentrationList.sort((a, b) => b.valBase - a.valBase);
       const topHoldings = concentrationList.slice(0, 4).map((h) => Object.assign({}, h, {
@@ -1343,6 +1409,16 @@
         equityCostBase,
         equityValBase,
         equityPct,
+        policyCount,
+        policyCostBase,
+        policyValBase,
+        policySurrenderBase,
+        policyFpdaBase,
+        policyCumDivBase,
+        policyCumChargesBase,
+        policyPnlBase,
+        policyPct,
+        policyRoiPct,
         weightedApr,
         estAnnualInterestBase,
         estMonthlyInterestBase,
@@ -2019,6 +2095,51 @@
                       })}
                     </div>
                   )}
+
+                  {/* Lightweight Note for Annual-Only Items Deferred From Monthly Progress Bar */}
+                  {cashflowData.deferredAnnualItems.length > 0 && (
+                    <div className="pt-2 border-t border-white/[0.06]">
+                      <button
+                        type="button"
+                        onClick={() => setDeferredAnnualOpen((p) => !p)}
+                        className="w-full px-3 py-2.5 rounded-xl bg-violet-500/10 border border-violet-400/25 flex items-center justify-between gap-2 text-left active:bg-violet-500/20"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold text-violet-200 truncate">
+                            另含 {cashflowData.deferredAnnualItems.length} 筆年繳項目（僅計入年度進度）
+                          </div>
+                          <div className="text-[10.5px] text-zinc-400 mt-0.5 tabular-nums">
+                            不影響本月進度條 · 切換「年」檢視全年總額
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <FullMoney amount={cashflowData.deferredAnnualTotalBase} currency={baseCur} size="sm" className="font-bold text-violet-200" />
+                          <Icon name="chevronDown" size={13} className={`text-zinc-400 transition-transform ${deferredAnnualOpen ? 'rotate-180' : ''}`} />
+                        </div>
+                      </button>
+
+                      {deferredAnnualOpen && (
+                        <div className="mt-2 rounded-xl bg-black/45 border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+                          {cashflowData.deferredAnnualItems.map((it) => (
+                            <div key={it.id} className="px-3 py-2 flex items-center justify-between gap-2 text-[12px]">
+                              <div className="min-w-0">
+                                <div className="text-white font-medium truncate">{it.title}</div>
+                                <div className="text-[10.5px] text-zinc-400 mt-0.5 flex items-center gap-1.5 tabular-nums">
+                                  <span>{it.date}</span>
+                                  <span>·</span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: it.poolColor }} />
+                                    {it.poolName}
+                                  </span>
+                                </div>
+                              </div>
+                              <FullMoney amount={it.amount} currency={it.currency} size="sm" className="font-semibold text-zinc-200 shrink-0" />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -2049,13 +2170,15 @@
                     {balanceSheet.pctWallet > 0 && <div className="h-full bg-emerald-400" style={{ width: `${balanceSheet.pctWallet}%` }} />}
                     {balanceSheet.pctFd > 0 && <div className="h-full bg-amber-400" style={{ width: `${balanceSheet.pctFd}%` }} />}
                     {balanceSheet.pctTbill > 0 && <div className="h-full bg-sky-400" style={{ width: `${balanceSheet.pctTbill}%` }} />}
-                    {balanceSheet.pctEquity > 0 && <div className="h-full bg-violet-400" style={{ width: `${balanceSheet.pctEquity}%` }} />}
+                    {balanceSheet.pctEquity > 0 && <div className="h-full bg-indigo-400" style={{ width: `${balanceSheet.pctEquity}%` }} />}
+                    {balanceSheet.pctPolicy > 0 && <div className="h-full bg-violet-400" style={{ width: `${balanceSheet.pctPolicy}%` }} />}
                   </div>
                   <div className="flex items-center gap-3 flex-wrap text-[10px] text-zinc-400 tabular-nums">
                     <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> 活期 {balanceSheet.pctWallet}%</span>
                     {balanceSheet.fdTotal > 0 && <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" /> 定期 {balanceSheet.pctFd}%</span>}
                     {balanceSheet.tbillTotal > 0 && <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-sky-400" /> 美債 {balanceSheet.pctTbill}%</span>}
-                    {balanceSheet.equityTotal > 0 && <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-violet-400" /> 投資 {balanceSheet.pctEquity}%</span>}
+                    {balanceSheet.equityTotal > 0 && <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-indigo-400" /> 股/ETF {balanceSheet.pctEquity}%</span>}
+                    {balanceSheet.policyTotal > 0 && <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-violet-400" /> 保單 {balanceSheet.pctPolicy}%</span>}
                   </div>
                 </div>
               </div>
@@ -2095,6 +2218,14 @@
                         <FullMoney amount={metrics.pendingReceivables} currency={baseCur} size="md" className="font-bold text-sky-300 block mt-1" />
                       </div>
                     </div>
+                    {balanceSheet.policyTotal > 0 && (
+                      <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-400/25 flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] font-medium text-violet-200">
+                          儲蓄／投資保單（{(state.meta && state.meta.policyValuationMode) === 'SURRENDER' ? '退保值' : '帳面值'}＋FPDA）
+                        </span>
+                        <FullMoney amount={balanceSheet.policyTotal} currency={baseCur} size="md" className="font-bold text-violet-200 shrink-0" />
+                      </div>
+                    )}
                   </div>
 
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
@@ -2272,13 +2403,14 @@
                     <div className="flex items-center justify-between">
                       <span className="text-[13.5px] font-semibold text-white">風險結構分佈</span>
                       <span className="text-[11px] text-zinc-500 tabular-nums">
-                        低風險 {investPerf.lowRiskPct}% · 權益 {investPerf.equityPct}%
+                        低風險 {investPerf.lowRiskPct}% · 權益 {investPerf.equityPct}%{investPerf.policyCount > 0 ? ` · 保單 ${investPerf.policyPct}%` : ''}
                       </span>
                     </div>
 
                     <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex gap-[1.5px]">
                       {investPerf.lowRiskPct > 0 && <div className="h-full bg-amber-400" style={{ width: `${investPerf.lowRiskPct}%` }} />}
                       {investPerf.equityPct > 0 && <div className="h-full bg-emerald-400" style={{ width: `${investPerf.equityPct}%` }} />}
+                      {investPerf.policyPct > 0 && <div className="h-full bg-violet-400" style={{ width: `${investPerf.policyPct}%` }} />}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -2334,6 +2466,43 @@
                       </span>
                     </div>
                   </div>
+
+                  {/* Independent Insurance Policy Analytics Card */}
+                  {investPerf.policyCount > 0 && (
+                    <div className="rounded-2xl bg-[#111114] border border-violet-400/25 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-semibold text-white">儲蓄／投資保單統計 ({investPerf.policyCount} 份)</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums ${
+                          investPerf.policyRoiPct >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                        }`}>
+                          總回報 {investPerf.policyRoiPct >= 0 ? '+' : ''}{investPerf.policyRoiPct}%
+                        </span>
+                      </div>
+                      <div className="divide-y divide-white/[0.06] text-[12.5px]">
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">保單總值（含 FPDA）</span>
+                          <FullMoney amount={investPerf.policyValBase} currency={baseCur} size="sm" className="font-bold text-white" />
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">退保參考總值</span>
+                          <FullMoney amount={investPerf.policySurrenderBase} currency={baseCur} size="sm" className="font-semibold text-zinc-300" />
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">歷史累計總派息（現有 FPDA）</span>
+                          <span className="text-right tabular-nums">
+                            <FullMoney amount={investPerf.policyCumDivBase} currency={baseCur} showPlus size="sm" className="font-bold text-emerald-300" />
+                            <span className="text-[10.5px] text-zinc-400 ml-1">({Store.formatMoney(investPerf.policyFpdaBase, baseCur)})</span>
+                          </span>
+                        </div>
+                        {investPerf.policyCumChargesBase > 0 && (
+                          <div className="py-2 flex items-center justify-between gap-2">
+                            <span className="text-zinc-400">累計保單內扣費用</span>
+                            <FullMoney amount={-investPerf.policyCumChargesBase} currency={baseCur} size="sm" className="font-semibold text-amber-300" />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

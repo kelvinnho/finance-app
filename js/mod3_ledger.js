@@ -1647,447 +1647,703 @@
     );
   }
 
-  // ---- Salary Split Drawer (Dual Tabs: Execute & Full CRUD Management + Cross-Currency / Same-Bank FX) ----
+  // ---- Scheduled & Recurring Center (預約與週期帳務: Income / Transfer / Expense / Policy Split + FPDA Redeem) ----
   function SplitRulesSheet({ open, state, onClose, showToast }) {
     const { Icon, BottomSheet, NumericInput, SegmentedControl, useConfirm } = window.WealthUI;
     const { confirmDeductions } = useConfirm();
     const Store = window.WealthStore;
 
     const bankOpts = useMemo(() => buildAccountOptions(state, false), [state]);
+    const allPayOpts = useMemo(() => buildAccountOptions(state, true), [state]);
+    const policies = useMemo(() => (state.investments || []).filter((x) => x.type === 'INSURANCE' && x.status !== 'CLOSED'), [state.investments]);
+    const fpdaPolicies = useMemo(() => policies.filter((x) => Number(x.fpdaBalance || 0) > 0), [policies]);
+    const expenseCats = useMemo(() => (state.categories || []).filter((c) => c.type === 'EXPENSE'), [state.categories]);
+    const incomeCats = useMemo(() => (state.categories || []).filter((c) => c.type === 'INCOME'), [state.categories]);
+
     const [tab, setTab] = useState('RUN');
     const [checkedMap, setCheckedMap] = useState({});
     const [amountMap, setAmountMap] = useState({});
     const [settledMap, setSettledMap] = useState({});
-    const [manualSettledMap, setManualSettledMap] = useState({});
+    const [medMap, setMedMap] = useState({});
+    const [fpdaSrcMap, setFpdaSrcMap] = useState({});
+    const [fpdaAmtMap, setFpdaAmtMap] = useState({});
 
-    const [editingId, setEditingId] = useState(null);
+    const [editingRuleId, setEditingRuleId] = useState(null);
     const [draft, setDraft] = useState({
       name: '',
-      type: 'TRANSFER',
-      amount: 5000,
-      settledAmount: null,
+      type: 'EXPENSE',
+      frequency: 'MONTHLY',
+      dueDay: 1,
+      dueMonth: 1,
+      budgetScope: 'BOTH',
+      amount: 0,
+      settledAmount: 0,
+      manualFx: false,
       fromKey: '',
       toKey: '',
-      poolId: 'pool_reserve'
+      categoryId: 'cat_home',
+      subCategoryId: '',
+      poolId: 'pool_liquid',
+      policyId: '',
+      medicalRiderAmount: 0,
+      medicalPoolId: 'pool_reserve',
+      savingsEndYear: '',
+      fpdaSourcePolicyId: ''
     });
 
-    const findOpt = (accId, balId) => {
-      if (!accId) return null;
-      return bankOpts.find((o) => o.accountId === accId && (!balId || o.balanceId === balId))
-        || bankOpts.find((o) => o.accountId === accId)
-        || null;
+    const today = Store.todayISO();
+    const curYear = Number(today.slice(0, 4));
+
+    const findOpt = (opts, accId, balId, kind) => {
+      if (kind === 'CARD') {
+        return opts.find((o) => o.kind === 'CARD' && o.accountId === accId) || opts[0];
+      }
+      return opts.find((o) => o.kind === 'ACCOUNT' && o.accountId === accId && (!balId || o.balanceId === balId))
+        || opts.find((o) => o.kind === 'ACCOUNT' && o.accountId === accId)
+        || opts[0];
     };
 
-    const getRuleCurrencies = (rule) => {
-      const fromOpt = findOpt(rule.fromAccountId, rule.fromBalanceId);
-      const toOpt = findOpt(rule.toAccountId, rule.toBalanceId);
-      const fromCur = (fromOpt && fromOpt.currency) || rule.currency || state.meta.baseCurrency;
-      const toCur = (toOpt && toOpt.currency) || rule.toCurrency || fromCur;
-      return { fromOpt, toOpt, fromCur, toCur, isFx: rule.type === 'TRANSFER' && fromCur !== toCur };
+    const parseKey = (key, opts) => {
+      const list = opts || allPayOpts;
+      const found = list.find((o) => o.key === key);
+      return found || { kind: 'ACCOUNT', accountId: null, balanceId: null, currency: state.meta.baseCurrency, label: '' };
     };
+
+    const getPolicyObj = (pid) => policies.find((p) => p.id === pid) || null;
 
     useEffect(() => {
       if (!open) return;
-      const nextChecked = {};
-      const nextAmt = {};
-      const nextSettled = {};
+      const cm = {};
+      const am = {};
+      const sm = {};
+      const mm = {};
+      const fSrc = {};
+      const fAmt = {};
       (state.splitRules || []).forEach((r) => {
-        nextChecked[r.id] = r.enabled !== false;
-        nextAmt[r.id] = r.amount;
-        const { fromCur, toCur, isFx } = getRuleCurrencies(r);
-        if (isFx) {
-          nextSettled[r.id] = r.settledAmount != null && Number(r.settledAmount) > 0
-            ? r.settledAmount
-            : Store.convertBetweenCurrencies(r.amount, fromCur, toCur, state);
+        const stInfo = Store.getScheduledRuleStatus(r, today);
+        cm[r.id] = r.enabled !== false && stInfo.isDue;
+        am[r.id] = r.amount;
+        mm[r.id] = r.medicalRiderAmount || 0;
+        if (r.type === 'TRANSFER') {
+          const fOpt = findOpt(bankOpts, r.fromAccountId, r.fromBalanceId, 'ACCOUNT');
+          const tOpt = findOpt(bankOpts, r.toAccountId, r.toBalanceId, 'ACCOUNT');
+          const fCur = (fOpt && fOpt.currency) || r.currency || state.meta.baseCurrency;
+          const tCur = (tOpt && tOpt.currency) || r.toCurrency || fCur;
+          if (fCur !== tCur) {
+            sm[r.id] = r.settledAmount != null && r.settledAmount > 0
+              ? r.settledAmount
+              : Store.convertBetweenCurrencies(r.amount, fCur, tCur, state);
+          }
+        }
+        if (r.type === 'POLICY') {
+          const defSrc = r.fpdaSourcePolicyId || '';
+          fSrc[r.id] = defSrc;
+          fAmt[r.id] = 0;
         }
       });
-      setCheckedMap(nextChecked);
-      setAmountMap(nextAmt);
-      setSettledMap(nextSettled);
-      setManualSettledMap({});
-      if (bankOpts.length > 0 && !draft.fromKey) {
-        setDraft((p) => Object.assign({}, p, {
-          fromKey: bankOpts[0].key,
-          toKey: (bankOpts[1] || bankOpts[0]).key
-        }));
-      }
-      if ((state.splitRules || []).length === 0) setTab('MANAGE');
-    }, [open, state.splitRules]);
+      setCheckedMap(cm);
+      setAmountMap(am);
+      setSettledMap(sm);
+      setMedMap(mm);
+      setFpdaSrcMap(fSrc);
+      setFpdaAmtMap(fAmt);
+      setEditingRuleId(null);
+    }, [open, state.splitRules, bankOpts, today]);
 
-    const parseKey = (key) => {
-      if (!key) return { accountId: null, balanceId: null, currency: state.meta.baseCurrency };
-      const opt = bankOpts.find((o) => o.key === key);
-      if (!opt) return { accountId: null, balanceId: null, currency: state.meta.baseCurrency };
-      return { accountId: opt.accountId, balanceId: opt.balanceId, currency: opt.currency };
-    };
-
-    const startNewRule = () => {
-      setEditingId('NEW');
+    const openNewRule = (presetType) => {
+      const t = presetType || 'EXPENSE';
+      const firstBank = bankOpts[0];
+      const secondBank = bankOpts[1] || firstBank;
+      const firstPol = policies[0] || null;
+      setEditingRuleId('NEW');
       setDraft({
-        name: '',
-        type: 'TRANSFER',
-        amount: 3000,
-        settledAmount: null,
-        fromKey: bankOpts[0] ? bankOpts[0].key : '',
-        toKey: (bankOpts[1] || bankOpts[0]) ? (bankOpts[1] || bankOpts[0]).key : '',
-        poolId: 'pool_reserve'
+        name: t === 'POLICY' && firstPol ? `${firstPol.name} 供款` : '',
+        type: t,
+        frequency: t === 'POLICY' && firstPol && firstPol.policySchedule && firstPol.policySchedule.frequency ? firstPol.policySchedule.frequency : 'MONTHLY',
+        dueDay: 1,
+        dueMonth: Number(today.slice(5, 7)) || 1,
+        budgetScope: (t === 'POLICY' && firstPol && firstPol.policySchedule && firstPol.policySchedule.frequency === 'YEARLY') ? 'YEARLY_ONLY' : 'BOTH',
+        amount: t === 'POLICY' && firstPol && firstPol.policySchedule ? (firstPol.policySchedule.totalPremium || 0) : 1000,
+        settledAmount: 0,
+        manualFx: false,
+        fromKey: firstBank ? firstBank.key : '',
+        toKey: secondBank ? secondBank.key : '',
+        categoryId: t === 'INCOME' ? ((incomeCats[0] && incomeCats[0].id) || 'cat_salary') : ((expenseCats[0] && expenseCats[0].id) || 'cat_home'),
+        subCategoryId: '',
+        poolId: t === 'POLICY' ? 'pool_invest' : ((state.pools[0] && state.pools[0].id) || 'pool_liquid'),
+        policyId: firstPol ? firstPol.id : '',
+        medicalRiderAmount: t === 'POLICY' && firstPol && firstPol.policySchedule ? (firstPol.policySchedule.medicalRiderAmount || 0) : 0,
+        medicalPoolId: 'pool_reserve',
+        savingsEndYear: t === 'POLICY' && firstPol && firstPol.policySchedule && firstPol.policySchedule.savingsEndYear ? String(firstPol.policySchedule.savingsEndYear) : '',
+        fpdaSourcePolicyId: ''
       });
     };
 
-    const startEditRule = (rule) => {
-      setEditingId(rule.id);
+    const openEditRule = (r) => {
+      const fOpt = findOpt(allPayOpts, r.fromAccountId, r.fromBalanceId, r.accountKind || 'ACCOUNT');
+      const tOpt = findOpt(bankOpts, r.toAccountId, r.toBalanceId, 'ACCOUNT');
+      const fCur = (fOpt && fOpt.currency) || r.currency || state.meta.baseCurrency;
+      const tCur = (tOpt && tOpt.currency) || r.toCurrency || fCur;
+      const isFx = r.type === 'TRANSFER' && fCur !== tCur;
+      const calcSettled = isFx
+        ? (r.settledAmount != null && r.settledAmount > 0 ? r.settledAmount : Store.convertBetweenCurrencies(r.amount, fCur, tCur, state))
+        : 0;
+      setEditingRuleId(r.id);
       setDraft({
-        name: rule.name,
-        type: rule.type,
-        amount: rule.amount,
-        settledAmount: rule.settledAmount != null ? rule.settledAmount : null,
-        fromKey: rule.fromAccountId ? `ACCOUNT::${rule.fromAccountId}::${rule.fromBalanceId || ''}` : (bankOpts[0]?.key || ''),
-        toKey: rule.toAccountId ? `ACCOUNT::${rule.toAccountId}::${rule.toBalanceId || ''}` : (bankOpts[0]?.key || ''),
-        poolId: rule.poolId || 'pool_liquid'
+        name: r.name,
+        type: r.type,
+        frequency: r.frequency || 'MONTHLY',
+        dueDay: r.dueDay || 1,
+        dueMonth: r.dueMonth || 1,
+        budgetScope: r.budgetScope || (r.frequency === 'YEARLY' ? 'YEARLY_ONLY' : 'BOTH'),
+        amount: r.amount,
+        settledAmount: calcSettled,
+        manualFx: Boolean(isFx && r.settledAmount != null && r.settledAmount > 0),
+        fromKey: fOpt ? fOpt.key : '',
+        toKey: tOpt ? tOpt.key : '',
+        categoryId: r.categoryId || (r.type === 'INCOME' ? 'cat_salary' : 'cat_home'),
+        subCategoryId: r.subCategoryId || '',
+        poolId: r.poolId || 'pool_liquid',
+        policyId: r.policyId || (policies[0] ? policies[0].id : ''),
+        medicalRiderAmount: r.medicalRiderAmount || 0,
+        medicalPoolId: r.medicalPoolId || 'pool_reserve',
+        savingsEndYear: r.savingsEndYear ? String(r.savingsEndYear) : '',
+        fpdaSourcePolicyId: r.fpdaSourcePolicyId || ''
+      });
+    };
+
+    const handleDraftPolicyPick = (polId) => {
+      const pol = getPolicyObj(polId);
+      setDraft((p) => {
+        const next = Object.assign({}, p, { policyId: polId });
+        if (pol && pol.policySchedule) {
+          const ps = pol.policySchedule;
+          if (!p.name || p.name.endsWith(' 供款')) next.name = `${pol.name} 供款`;
+          if (ps.frequency) {
+            next.frequency = ps.frequency;
+            next.budgetScope = ps.frequency === 'YEARLY' ? 'YEARLY_ONLY' : 'BOTH';
+          }
+          if (ps.totalPremium != null) next.amount = ps.totalPremium;
+          if (ps.medicalRiderAmount != null) next.medicalRiderAmount = ps.medicalRiderAmount;
+          if (ps.savingsEndYear) next.savingsEndYear = String(ps.savingsEndYear);
+          if (ps.nextDueDate && ps.nextDueDate.length >= 10) {
+            next.dueMonth = Number(ps.nextDueDate.slice(5, 7)) || next.dueMonth;
+            next.dueDay = Math.min(28, Number(ps.nextDueDate.slice(8, 10)) || next.dueDay);
+          }
+        }
+        return next;
       });
     };
 
     const saveRule = () => {
       if (!draft.name.trim()) {
-        showToast('請輸入分流項目名稱');
+        showToast('請輸入預約項目名稱');
         return;
       }
-      const fromP = parseKey(draft.fromKey);
-      const toP = parseKey(draft.toKey);
+      const fromP = parseKey(draft.fromKey, allPayOpts);
+      const toP = parseKey(draft.toKey, bankOpts);
       if (draft.type === 'TRANSFER' && draft.fromKey === draft.toKey) {
         showToast('來源與目標帳戶／幣種不可相同');
         return;
       }
+      if (draft.type === 'POLICY' && !draft.policyId) {
+        showToast('請先於「資產 ➔ 定存投資」建立或匯入保單');
+        return;
+      }
+      const polObj = draft.type === 'POLICY' ? getPolicyObj(draft.policyId) : null;
       const isFx = draft.type === 'TRANSFER' && fromP.currency !== toP.currency;
+      const pickedCat = (state.categories || []).find((c) => c.id === draft.categoryId);
+      const pickedSub = pickedCat && draft.subCategoryId
+        ? (pickedCat.subcategories || []).find((s) => s.id === draft.subCategoryId)
+        : null;
+
+      const resolvedCur = draft.type === 'POLICY'
+        ? ((polObj && polObj.currency) || state.meta.baseCurrency)
+        : draft.type === 'INCOME'
+        ? toP.currency
+        : fromP.currency;
+
       const payload = {
         name: draft.name.trim(),
         type: draft.type,
-        amount: Number(draft.amount || 0),
-        currency: draft.type === 'INCOME' ? toP.currency : fromP.currency,
+        frequency: draft.frequency || 'MONTHLY',
+        dueDay: Math.min(28, Math.max(1, Number(draft.dueDay || 1))),
+        dueMonth: Math.min(12, Math.max(1, Number(draft.dueMonth || 1))),
+        budgetScope: draft.budgetScope || 'BOTH',
+        amount: Math.max(0, Number(draft.amount || 0)),
+        currency: resolvedCur,
+        settledAmount: isFx && Number(draft.settledAmount) > 0 ? Number(draft.settledAmount) : null,
         toCurrency: isFx ? toP.currency : null,
-        settledAmount: isFx && draft.settledAmount != null && Number(draft.settledAmount) > 0 ? Number(draft.settledAmount) : null,
+        accountKind: (draft.type === 'EXPENSE' || draft.type === 'POLICY') ? fromP.kind : 'ACCOUNT',
         fromAccountId: draft.type === 'INCOME' ? null : fromP.accountId,
-        fromBalanceId: draft.type === 'INCOME' ? null : fromP.balanceId,
-        toAccountId: draft.type === 'EXPENSE' ? null : toP.accountId,
-        toBalanceId: draft.type === 'EXPENSE' ? null : toP.balanceId,
-        poolId: draft.poolId
+        fromBalanceId: (draft.type === 'INCOME' || fromP.kind === 'CARD') ? null : fromP.balanceId,
+        toAccountId: (draft.type === 'EXPENSE' || draft.type === 'POLICY') ? null : toP.accountId,
+        toBalanceId: (draft.type === 'EXPENSE' || draft.type === 'POLICY') ? null : toP.balanceId,
+        categoryId: (draft.type === 'INCOME' || draft.type === 'EXPENSE') ? draft.categoryId : null,
+        subCategoryId: pickedSub ? pickedSub.id : null,
+        subCategoryName: pickedSub ? pickedSub.name : '',
+        poolId: draft.poolId,
+        policyId: draft.type === 'POLICY' ? draft.policyId : null,
+        medicalRiderAmount: draft.type === 'POLICY' ? Math.max(0, Number(draft.medicalRiderAmount || 0)) : 0,
+        medicalCategoryId: 'cat_health',
+        medicalPoolId: draft.type === 'POLICY' ? (draft.medicalPoolId || draft.poolId) : null,
+        savingsEndYear: draft.type === 'POLICY' && draft.savingsEndYear ? Number(draft.savingsEndYear) : null,
+        fpdaSourcePolicyId: draft.type === 'POLICY' ? (draft.fpdaSourcePolicyId || null) : null
       };
-      if (editingId === 'NEW') {
+
+      if (editingRuleId === 'NEW') {
         Store.addSplitRule(payload);
-        showToast('已新增分流項目');
-      } else if (editingId) {
-        Store.updateSplitRule(editingId, payload);
-        showToast('已更新分流項目');
+        showToast('已新增預約項目');
+      } else if (editingRuleId) {
+        Store.updateSplitRule(editingRuleId, payload);
+        showToast('已更新預約項目');
       }
-      setEditingId(null);
+      setEditingRuleId(null);
     };
 
-    const selectedToRun = (state.splitRules || []).filter((r) => checkedMap[r.id]);
+    const handleExecute = async () => {
+      const items = (state.splitRules || [])
+        .filter((r) => checkedMap[r.id])
+        .map((r) => ({
+          ruleId: r.id,
+          amount: Number(amountMap[r.id] != null ? amountMap[r.id] : r.amount),
+          settledAmount: settledMap[r.id] != null ? Number(settledMap[r.id]) : null,
+          medicalRiderAmount: medMap[r.id] != null ? Number(medMap[r.id]) : (r.medicalRiderAmount || 0),
+          fpdaSourcePolicyId: fpdaSrcMap[r.id] || null,
+          fpdaRedeemAmount: Number(fpdaAmtMap[r.id] || 0)
+        }))
+        .filter((x) => {
+          const rule = (state.splitRules || []).find((r) => r.id === x.ruleId);
+          if (rule && rule.type === 'POLICY') return (x.amount + x.medicalRiderAmount) > 0;
+          return x.amount > 0;
+        });
 
-    const handleRunBatch = async () => {
-      if (!selectedToRun.length) {
-        showToast('請至少勾選一項分流規則');
+      if (items.length === 0) {
+        showToast('請至少勾選一項金額大於 0 的預約項目');
         return;
       }
-      const simEvents = [];
-      const execList = [];
-      selectedToRun.forEach((r) => {
-        const amt = Math.abs(Store.round2(amountMap[r.id] != null ? amountMap[r.id] : r.amount));
-        if (amt <= 0) return;
-        const { fromCur, toCur, isFx } = getRuleCurrencies(r);
-        const toAmt = isFx
-          ? Math.abs(Store.round2(
-              settledMap[r.id] != null
-                ? settledMap[r.id]
-                : Store.convertBetweenCurrencies(amt, fromCur, toCur, state)
-            ))
-          : amt;
 
-        if (r.type === 'INCOME' && r.toAccountId) {
-          simEvents.push({ accountId: r.toAccountId, balanceId: r.toBalanceId, delta: amt });
-        } else if (r.type === 'EXPENSE' && r.fromAccountId) {
-          simEvents.push({ accountId: r.fromAccountId, balanceId: r.fromBalanceId, delta: -amt });
-        } else if (r.type === 'TRANSFER') {
-          if (r.fromAccountId) simEvents.push({ accountId: r.fromAccountId, balanceId: r.fromBalanceId, delta: -amt });
-          if (r.toAccountId) simEvents.push({ accountId: r.toAccountId, balanceId: r.toBalanceId, delta: toAmt });
+      // Simulate net impact on bank accounts (overdraft protection)
+      const simEvents = [];
+      items.forEach((it) => {
+        const rule = (state.splitRules || []).find((r) => r.id === it.ruleId);
+        if (!rule) return;
+        if (rule.type === 'INCOME' && rule.toAccountId) {
+          simEvents.push({ accountId: rule.toAccountId, balanceId: rule.toBalanceId, delta: it.amount });
+        } else if (rule.type === 'EXPENSE' && rule.accountKind !== 'CARD' && rule.fromAccountId) {
+          simEvents.push({ accountId: rule.fromAccountId, balanceId: rule.fromBalanceId, delta: -it.amount });
+        } else if (rule.type === 'POLICY' && rule.accountKind !== 'CARD' && rule.fromAccountId) {
+          const pol = getPolicyObj(rule.policyId);
+          const polCur = (pol && pol.currency) || rule.currency || state.meta.baseCurrency;
+          const savingsEnded = Boolean(rule.savingsEndYear && curYear > Number(rule.savingsEndYear));
+          const gross = Store.round2((savingsEnded ? 0 : it.amount) + it.medicalRiderAmount);
+          const cashNet = Math.max(0, Store.round2(gross - (it.fpdaRedeemAmount || 0)));
+          const fOpt = findOpt(bankOpts, rule.fromAccountId, rule.fromBalanceId, 'ACCOUNT');
+          const bankCur = (fOpt && fOpt.currency) || polCur;
+          const deduct = Store.convertBetweenCurrencies(cashNet, polCur, bankCur, state);
+          if (deduct > 0) {
+            simEvents.push({ accountId: rule.fromAccountId, balanceId: rule.fromBalanceId, delta: -deduct });
+          }
+        } else if (rule.type === 'TRANSFER') {
+          if (rule.fromAccountId) simEvents.push({ accountId: rule.fromAccountId, balanceId: rule.fromBalanceId, delta: -it.amount });
+          if (rule.toAccountId) {
+            const fOpt = findOpt(bankOpts, rule.fromAccountId, rule.fromBalanceId, 'ACCOUNT');
+            const tOpt = findOpt(bankOpts, rule.toAccountId, rule.toBalanceId, 'ACCOUNT');
+            const fCur = (fOpt && fOpt.currency) || rule.currency || state.meta.baseCurrency;
+            const tCur = (tOpt && tOpt.currency) || rule.toCurrency || fCur;
+            const creditAmt = fCur !== tCur
+              ? (it.settledAmount > 0 ? it.settledAmount : Store.convertBetweenCurrencies(it.amount, fCur, tCur, state))
+              : it.amount;
+            simEvents.push({ accountId: rule.toAccountId, balanceId: rule.toBalanceId, delta: creditAmt });
+          }
         }
-        execList.push({ ruleId: r.id, amount: amt, settledAmount: isFx ? toAmt : amt });
       });
+
       const ok = await confirmDeductions(simEvents);
       if (!ok) return;
 
-      const count = Store.executeSplitRules(execList);
-      onClose();
-      showToast(`已完成批次分流（${count} 筆入帳）`);
+      const count = Store.executeSplitRules(items);
+      if (count > 0) {
+        onClose();
+        showToast(`已批次入帳 ${count} 筆預約紀錄`);
+      }
     };
 
-    const getAccLabel = (accId, balId) => {
-      const found = findOpt(accId, balId);
-      return found ? found.label : '未指定';
+    const selectedCount = (state.splitRules || []).filter((r) => checkedMap[r.id]).length;
+
+    const { dueRules, doneRules } = useMemo(() => {
+      const due = [];
+      const done = [];
+      (state.splitRules || []).forEach((r) => {
+        const stInfo = Store.getScheduledRuleStatus(r, today);
+        if (stInfo.isDone) done.push({ rule: r, stInfo });
+        else due.push({ rule: r, stInfo });
+      });
+      return { dueRules: due, doneRules: done };
+    }, [state.splitRules, today]);
+
+    const getTypeBadge = (t) => {
+      if (t === 'INCOME') return { label: '收入', cls: 'bg-emerald-500/20 text-emerald-300' };
+      if (t === 'EXPENSE') return { label: '支出', cls: 'bg-rose-500/20 text-rose-300' };
+      if (t === 'POLICY') return { label: '保單', cls: 'bg-violet-500/20 text-violet-300' };
+      return { label: '轉撥', cls: 'bg-sky-500/20 text-sky-300' };
     };
 
-    const draftFromP = parseKey(draft.fromKey);
-    const draftToP = parseKey(draft.toKey);
-    const draftIsFx = draft.type === 'TRANSFER' && draftFromP.currency !== draftToP.currency;
-    const draftAutoToAmt = draftIsFx
-      ? Store.convertBetweenCurrencies(draft.amount || 0, draftFromP.currency, draftToP.currency, state)
-      : (draft.amount || 0);
-    const draftDisplayToAmt = draftIsFx && draft.settledAmount != null ? draft.settledAmount : draftAutoToAmt;
+    const renderRunRow = ({ rule: r, stInfo }) => {
+      const checked = Boolean(checkedMap[r.id]);
+      const badge = getTypeBadge(r.type);
+      const fromOpt = r.fromAccountId ? findOpt(allPayOpts, r.fromAccountId, r.fromBalanceId, r.accountKind || 'ACCOUNT') : null;
+      const toOpt = r.toAccountId ? findOpt(bankOpts, r.toAccountId, r.toBalanceId, 'ACCOUNT') : null;
+      const polObj = r.type === 'POLICY' ? getPolicyObj(r.policyId) : null;
+      const fCur = r.type === 'POLICY'
+        ? ((polObj && polObj.currency) || r.currency || state.meta.baseCurrency)
+        : r.type === 'INCOME'
+        ? ((toOpt && toOpt.currency) || r.currency || state.meta.baseCurrency)
+        : ((fromOpt && fromOpt.currency) || r.currency || state.meta.baseCurrency);
+      const tCur = (toOpt && toOpt.currency) || r.toCurrency || fCur;
+      const isFx = r.type === 'TRANSFER' && fCur !== tCur;
+      const isPolicy = r.type === 'POLICY';
+      const curAmt = Number(amountMap[r.id] != null ? amountMap[r.id] : r.amount);
+      const curMed = Number(medMap[r.id] != null ? medMap[r.id] : (r.medicalRiderAmount || 0));
+      const savingsEnded = Boolean(isPolicy && r.savingsEndYear && curYear > Number(r.savingsEndYear));
+      const grossPolicy = Store.round2((savingsEnded ? 0 : curAmt) + curMed);
+      const pickedFpdaSrcId = fpdaSrcMap[r.id] || '';
+      const pickedFpdaSrc = fpdaPolicies.find((x) => x.id === pickedFpdaSrcId) || null;
+      const maxFpdaInTarget = pickedFpdaSrc
+        ? Math.min(grossPolicy, Store.convertBetweenCurrencies(pickedFpdaSrc.fpdaBalance, pickedFpdaSrc.currency, fCur, state))
+        : 0;
+      const fpdaRedeemVal = Math.min(maxFpdaInTarget, Math.max(0, Number(fpdaAmtMap[r.id] || 0)));
+      const netCashPay = Math.max(0, Store.round2(grossPolicy - fpdaRedeemVal));
 
-    const footerContent = tab === 'RUN' ? (
+      return (
+        <div
+          key={r.id}
+          className={`p-3 rounded-2xl border transition space-y-2.5 ${
+            checked
+              ? 'bg-[#1B1B23] border-white/20'
+              : stInfo.isDone
+              ? 'bg-black/30 border-white/[0.06] opacity-70'
+              : 'bg-black/40 border-white/[0.08] opacity-80'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCheckedMap((p) => Object.assign({}, p, { [r.id]: !checked }))}
+              className={`w-6 h-6 mt-0.5 rounded-lg border flex items-center justify-center shrink-0 ${
+                checked ? 'bg-emerald-400 border-emerald-400 text-black' : 'border-white/25'
+              }`}
+            >
+              {checked && <Icon name="check" size={14} strokeWidth={2.5} />}
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${badge.cls}`}>{badge.label}</span>
+                <span className="text-[14px] font-semibold text-white truncate">{r.name}</span>
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 tabular-nums ${
+                  stInfo.isDone ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.07] text-zinc-400'
+                }`}>
+                  {stInfo.isDone ? `✓ ${stInfo.dueBadge}` : stInfo.dueBadge}
+                </span>
+              </div>
+              <div className="text-[11px] text-zinc-400 mt-1 truncate">
+                {r.type === 'INCOME' && `入帳 ➔ ${toOpt ? toOpt.label : '帳戶'}`}
+                {r.type === 'TRANSFER' && `${fromOpt ? fromOpt.label : ''} ➔ ${toOpt ? toOpt.label : ''}`}
+                {r.type === 'EXPENSE' && `${fromOpt ? fromOpt.label : '帳戶'} 扣款`}
+                {r.type === 'POLICY' && `${fromOpt ? fromOpt.label : '銀行'} ➔ ${polObj ? polObj.name : '保單'}`}
+              </div>
+            </div>
+            {!isPolicy && (
+              <NumericInput
+                size="sm"
+                value={curAmt}
+                currency={fCur}
+                label={`微調「${r.name}」本次金額`}
+                onChange={(val) => {
+                  setAmountMap((p) => Object.assign({}, p, { [r.id]: val }));
+                  if (isFx) {
+                    const conv = Store.convertBetweenCurrencies(val, fCur, tCur, state);
+                    setSettledMap((p) => Object.assign({}, p, { [r.id]: conv }));
+                  }
+                }}
+                className="!w-[126px] shrink-0"
+              />
+            )}
+          </div>
+
+          {isFx && checked && (
+            <div className="pl-8 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+              <span className="text-[11px] text-amber-300 shrink-0">
+                實收 ({tCur})
+              </span>
+              <NumericInput
+                size="sm"
+                value={settledMap[r.id] != null ? settledMap[r.id] : Store.convertBetweenCurrencies(curAmt, fCur, tCur, state)}
+                currency={tCur}
+                label={`微調實收金額 (${tCur})`}
+                onChange={(val) => setSettledMap((p) => Object.assign({}, p, { [r.id]: val }))}
+                className="!w-[140px] !text-emerald-400"
+              />
+            </div>
+          )}
+
+          {isPolicy && checked && (
+            <div className="pl-8 pt-2 border-t border-white/[0.06] space-y-2.5 text-[11.5px]">
+              {savingsEnded && (
+                <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-medium">
+                  儲蓄主約已於 {r.savingsEndYear} 年供滿，本次僅繳醫療保障。
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                {!savingsEnded && (
+                  <div>
+                    <div className="text-[10.5px] text-zinc-400 mb-1">儲蓄／基金主約 ({fCur})</div>
+                    <NumericInput
+                      size="sm"
+                      value={curAmt}
+                      currency={fCur}
+                      label="儲蓄／基金金額"
+                      onChange={(val) => setAmountMap((p) => Object.assign({}, p, { [r.id]: val }))}
+                    />
+                  </div>
+                )}
+                {(curMed > 0 || r.medicalRiderAmount > 0 || savingsEnded) && (
+                  <div className={savingsEnded ? 'col-span-2' : ''}>
+                    <div className="text-[10.5px] text-rose-300 mb-1">醫療附加支出 ({fCur})</div>
+                    <NumericInput
+                      size="sm"
+                      value={curMed}
+                      currency={fCur}
+                      label="醫療保障支出金額"
+                      onChange={(val) => setMedMap((p) => Object.assign({}, p, { [r.id]: val }))}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Cross-Policy FPDA Redeem Section */}
+              {fpdaPolicies.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-400/25 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-violet-200">抵扣 FPDA 股息儲備（選填）</span>
+                    {pickedFpdaSrc && maxFpdaInTarget > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFpdaAmtMap((p) => Object.assign({}, p, { [r.id]: Store.round2(maxFpdaInTarget) }))}
+                        className="px-2 py-0.5 rounded-lg bg-violet-500/25 text-[10.5px] font-bold text-violet-100"
+                      >
+                        全額抵扣 ({Store.formatMoney(maxFpdaInTarget, fCur)})
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    value={pickedFpdaSrcId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setFpdaSrcMap((p) => Object.assign({}, p, { [r.id]: nextId }));
+                      if (!nextId) {
+                        setFpdaAmtMap((p) => Object.assign({}, p, { [r.id]: 0 }));
+                      } else {
+                        const src = fpdaPolicies.find((x) => x.id === nextId);
+                        if (src) {
+                          const maxA = Math.min(grossPolicy, Store.convertBetweenCurrencies(src.fpdaBalance, src.currency, fCur, state));
+                          setFpdaAmtMap((p) => Object.assign({}, p, { [r.id]: Store.round2(maxA) }));
+                        }
+                      }
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg bg-black/55 border border-white/10 text-[12px] text-white outline-none"
+                  >
+                    <option value="">不抵扣 FPDA（全額由帳戶實付）</option>
+                    {fpdaPolicies.map((fp) => (
+                      <option key={fp.id} value={fp.id}>
+                        {fp.name}（現有 FPDA {Store.formatMoney(fp.fpdaBalance, fp.currency)}）
+                      </option>
+                    ))}
+                  </select>
+                  {pickedFpdaSrc && (
+                    <NumericInput
+                      size="sm"
+                      value={fpdaRedeemVal}
+                      currency={fCur}
+                      label={`抵扣金額（上限 ${Store.formatMoney(maxFpdaInTarget, fCur)}）`}
+                      onChange={(val) => setFpdaAmtMap((p) => Object.assign({}, p, { [r.id]: Math.min(maxFpdaInTarget, Math.max(0, val)) }))}
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-[11.5px] pt-1 tabular-nums">
+                <span className="text-zinc-400">
+                  總額 {Store.formatMoney(grossPolicy, fCur)}
+                  {fpdaRedeemVal > 0 ? ` − FPDA ${Store.formatMoney(fpdaRedeemVal, fCur)}` : ''}
+                </span>
+                <span className="font-bold text-emerald-300">
+                  實付 {Store.formatMoney(netCashPay, fCur)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const footerContent = editingRuleId ? (
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setEditingRuleId(null)} className="px-5 py-3 rounded-2xl bg-white/10 text-zinc-200 text-[14px]">返回</button>
+        <button type="button" onClick={saveRule} className="flex-1 py-3 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold">儲存預約項目</button>
+      </div>
+    ) : tab === 'RUN' ? (
       <button
         type="button"
-        onClick={handleRunBatch}
-        disabled={selectedToRun.length === 0}
-        className="w-full py-3.5 rounded-2xl bg-white text-black text-[15px] font-bold disabled:opacity-40"
+        onClick={handleExecute}
+        className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
       >
-        批次執行已勾選項目 ({selectedToRun.length} 筆)
+        一鍵批次執行 ({selectedCount} 項)
       </button>
-    ) : editingId ? (
-      <div className="flex gap-2">
+    ) : (
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => setEditingId(null)}
-          className="px-5 py-3.5 rounded-2xl bg-white/10 text-zinc-200 text-[14px] font-medium"
+          onClick={() => openNewRule('EXPENSE')}
+          className="py-3 rounded-2xl bg-white text-black text-[13.5px] font-bold flex items-center justify-center gap-1"
         >
-          返回
+          <Icon name="plus" size={15} /> 新增支出／轉帳
         </button>
         <button
           type="button"
-          onClick={saveRule}
-          className="flex-1 py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold"
+          onClick={() => openNewRule('POLICY')}
+          className="py-3 rounded-2xl bg-violet-500/20 border border-violet-400/35 text-violet-200 text-[13.5px] font-bold flex items-center justify-center gap-1"
         >
-          儲存分流規則
+          <Icon name="shield" size={15} /> 新增保單預約
         </button>
       </div>
-    ) : (
-      <button
-        type="button"
-        onClick={startNewRule}
-        className="w-full py-3.5 rounded-2xl bg-white text-black text-[15px] font-bold flex items-center justify-center gap-1.5"
-      >
-        <Icon name="plus" size={16} /> 新增分流項目
-      </button>
     );
+
+    const activeCatObj = (state.categories || []).find((c) => c.id === draft.categoryId);
+    const activeSubList = activeCatObj && Array.isArray(activeCatObj.subcategories) ? activeCatObj.subcategories : [];
 
     return (
       <BottomSheet
         open={open}
-        title="月度發薪分流"
-        subtitle="批次入帳、固定轉帳及跨幣種兌換"
+        title="預約與週期帳務"
+        subtitle="月度／年度固定收支、轉撥與保單供款預約"
+        maxHeight="90dvh"
         onClose={onClose}
         footer={footerContent}
       >
         <div className="space-y-4">
-          <SegmentedControl
-            value={tab}
-            onChange={(v) => { setTab(v); setEditingId(null); }}
-            options={[
-              { value: 'RUN', label: '執行入帳' },
-              { value: 'MANAGE', label: '管理與新增' }
-            ]}
-          />
+          {!editingRuleId && (
+            <SegmentedControl
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'RUN', label: `批次執行 (${dueRules.length} 待辦)` },
+                { value: 'MANAGE', label: `管理項目 (${(state.splitRules || []).length})` }
+              ]}
+            />
+          )}
 
-          {tab === 'RUN' && (
+          {!editingRuleId && tab === 'RUN' && (
+            <div className="space-y-3">
+              {(state.splitRules || []).length === 0 ? (
+                <div className="py-8 text-center text-[13px] text-zinc-500">尚未建立預約項目，請切至「管理項目」新增。</div>
+              ) : (
+                <>
+                  {dueRules.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11.5px] font-semibold text-amber-300 px-1">
+                        本期到期／待執行 ({dueRules.length})
+                      </div>
+                      {dueRules.map(renderRunRow)}
+                    </div>
+                  )}
+
+                  {doneRules.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-[11.5px] font-semibold text-zinc-500 px-1">
+                        本期已完成 ({doneRules.length})
+                      </div>
+                      {doneRules.map(renderRunRow)}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {!editingRuleId && tab === 'MANAGE' && (
             <div className="space-y-2.5">
               {(state.splitRules || []).length === 0 ? (
-                <div className="py-8 text-center space-y-2">
-                  <div className="text-[13px] text-zinc-400">尚未設定任何發薪分流規則</div>
-                  <button
-                    type="button"
-                    onClick={() => { setTab('MANAGE'); startNewRule(); }}
-                    className="px-4 py-2 rounded-full bg-white/10 text-[12px] text-white"
-                  >
-                    立即建立第一條規則
-                  </button>
-                </div>
-              ) : (
-                state.splitRules.map((rule) => {
-                  const isChecked = Boolean(checkedMap[rule.id]);
-                  const { fromCur, toCur, isFx } = getRuleCurrencies(rule);
-                  const curAmt = amountMap[rule.id] != null ? amountMap[rule.id] : rule.amount;
-                  const curToAmt = isFx
-                    ? (settledMap[rule.id] != null ? settledMap[rule.id] : Store.convertBetweenCurrencies(curAmt, fromCur, toCur, state))
-                    : curAmt;
-                  const dirText = rule.type === 'INCOME'
-                    ? `入帳 ➔ ${getAccLabel(rule.toAccountId, rule.toBalanceId)}`
-                    : rule.type === 'EXPENSE'
-                    ? `扣款 ➔ ${getAccLabel(rule.fromAccountId, rule.fromBalanceId)}`
-                    : `${getAccLabel(rule.fromAccountId, rule.fromBalanceId)} ➔ ${getAccLabel(rule.toAccountId, rule.toBalanceId)}`;
+                <div className="py-8 text-center text-[13px] text-zinc-500">暫無預約規則，點擊下方按鈕新增。</div>
+              ) : (state.splitRules || []).map((r) => {
+                const badge = getTypeBadge(r.type);
+                const stInfo = Store.getScheduledRuleStatus(r, today);
+                const polObj = r.type === 'POLICY' ? getPolicyObj(r.policyId) : null;
+                const amtDisplay = r.type === 'POLICY'
+                  ? Store.formatMoney(Store.round2((r.amount || 0) + (r.medicalRiderAmount || 0)), (polObj && polObj.currency) || r.currency)
+                  : Store.formatMoney(r.amount, r.currency);
+                const scopeText = r.budgetScope === 'YEARLY_ONLY' ? '僅計年度進度' : r.budgetScope === 'EXCLUDE' ? '不計限值' : '月與年皆計';
 
-                  return (
-                    <div
-                      key={rule.id}
-                      className={`p-3.5 rounded-2xl border transition space-y-2.5 ${
-                        isChecked ? 'bg-black/50 border-white/15' : 'bg-black/25 border-white/[0.05] opacity-60'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setCheckedMap((p) => Object.assign({}, p, { [rule.id]: !isChecked }))}
-                          className="flex items-center gap-2.5 text-left min-w-0 flex-1"
-                        >
-                          <span className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                            isChecked ? 'bg-emerald-400 border-emerald-400 text-black' : 'border-white/25'
-                          }`}>
-                            {isChecked && <Icon name="check" size={13} strokeWidth={2.5} />}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[14px] font-semibold text-white truncate">{rule.name}</span>
-                              {isFx && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold shrink-0">
-                                  {fromCur}➔{toCur}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-zinc-400 truncate mt-0.5">{dirText}</div>
-                          </div>
-                        </button>
+                return (
+                  <div key={r.id} className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${badge.cls}`}>{badge.label}</span>
+                        <span className="text-[14px] font-semibold text-white truncate">{r.name}</span>
                       </div>
-
-                      <NumericInput
-                        size="sm"
-                        value={curAmt}
-                        currency={rule.type === 'INCOME' ? toCur : fromCur}
-                        label={`調整「${rule.name}」${isFx ? '扣款' : '本次'}金額 (${rule.type === 'INCOME' ? toCur : fromCur})`}
-                        onChange={(val) => {
-                          setAmountMap((p) => Object.assign({}, p, { [rule.id]: val }));
-                          if (isFx && !manualSettledMap[rule.id]) {
-                            const conv = Store.convertBetweenCurrencies(val, fromCur, toCur, state);
-                            setSettledMap((p) => Object.assign({}, p, { [rule.id]: conv }));
-                          }
+                      <div className="text-[11.5px] text-zinc-400 mt-1 tabular-nums flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                        <span className="font-semibold text-zinc-200">{amtDisplay}</span>
+                        <span>· {stInfo.freqLabel}</span>
+                        {(r.type === 'EXPENSE' || r.type === 'POLICY') && (
+                          <span className="text-sky-300">· {scopeText}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button type="button" onClick={() => openEditRule(r)} className="p-2 rounded-xl bg-white/[0.06] text-zinc-200">
+                        <Icon name="edit" size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          Store.deleteSplitRule(r.id);
+                          showToast('已刪除預約項目');
                         }}
-                      />
-
-                      {isFx && (
-                        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/25 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="text-amber-300 font-semibold">
-                              實收折算 ({toCur}) · 1 {fromCur} ≈ {curAmt > 0 ? (curToAmt / curAmt).toFixed(4) : '-'} {toCur}
-                            </span>
-                            {manualSettledMap[rule.id] && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const conv = Store.convertBetweenCurrencies(curAmt, fromCur, toCur, state);
-                                  setSettledMap((p) => Object.assign({}, p, { [rule.id]: conv }));
-                                  setManualSettledMap((p) => Object.assign({}, p, { [rule.id]: false }));
-                                }}
-                                className="text-sky-300 underline shrink-0"
-                              >
-                                按匯率重算
-                              </button>
-                            )}
-                          </div>
-                          <NumericInput
-                            size="sm"
-                            value={curToAmt}
-                            currency={toCur}
-                            label={`微調「${rule.name}」實收金額 (${toCur})`}
-                            onChange={(val) => {
-                              setSettledMap((p) => Object.assign({}, p, { [rule.id]: val }));
-                              setManualSettledMap((p) => Object.assign({}, p, { [rule.id]: true }));
-                            }}
-                            className="!text-emerald-400"
-                          />
-                        </div>
-                      )}
+                        className="p-2 rounded-xl bg-rose-500/15 text-rose-400"
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
                     </div>
-                  );
-                })
-              )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
-          {tab === 'MANAGE' && !editingId && (
-            <div className="space-y-2.5">
-              {(state.splitRules || []).length === 0 ? (
-                <div className="py-8 text-center text-[13px] text-zinc-500">
-                  點擊下方「新增分流項目」建立常用入帳、轉帳或外幣兌換流程。
-                </div>
-              ) : (
-                state.splitRules.map((rule) => {
-                  const { fromCur, toCur, isFx } = getRuleCurrencies(rule);
-                  const badge = rule.type === 'INCOME'
-                    ? '收入入帳'
-                    : rule.type === 'EXPENSE'
-                    ? '固定支出'
-                    : (isFx ? '外幣轉撥' : '帳戶轉撥');
-                  const estTo = isFx
-                    ? (rule.settledAmount != null ? rule.settledAmount : Store.convertBetweenCurrencies(rule.amount, fromCur, toCur, state))
-                    : null;
-                  return (
-                    <div key={rule.id} className="p-3.5 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] shrink-0 ${
-                            isFx ? 'bg-amber-500/20 text-amber-300 font-semibold' : 'bg-white/10 text-zinc-300'
-                          }`}>
-                            {badge}
-                          </span>
-                          <span className="text-[14px] font-semibold text-white truncate">{rule.name}</span>
-                        </div>
-                        <div className="text-[12px] text-zinc-400 tabular-nums mt-1 truncate">
-                          {isFx
-                            ? `${Store.formatMoney(rule.amount, fromCur)} ➔ ${Store.formatMoney(estTo, toCur)}`
-                            : Store.formatMoney(rule.amount, rule.type === 'INCOME' ? toCur : fromCur)}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => startEditRule(rule)}
-                          className="p-2 rounded-xl bg-white/[0.06] text-zinc-200"
-                        >
-                          <Icon name="edit" size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            Store.deleteSplitRule(rule.id);
-                            showToast('已刪除分流規則');
-                          }}
-                          className="p-2 rounded-xl bg-rose-500/15 text-rose-400"
-                        >
-                          <Icon name="trash" size={15} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-
-          {tab === 'MANAGE' && editingId && (
+          {editingRuleId && (
             <div className="space-y-3.5">
               <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">項目名稱</label>
-                <input
-                  type="text"
-                  placeholder="例如：薪資入帳、儲蓄撥款、換美金入金"
-                  value={draft.name}
-                  onChange={(e) => setDraft((p) => Object.assign({}, p, { name: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">流轉類型</label>
-                <div className="grid grid-cols-3 gap-2">
+                <label className="text-[12px] text-zinc-400 block mb-1">預約類型</label>
+                <div className="grid grid-cols-4 gap-1.5">
                   {[
-                    { v: 'INCOME', l: '收入入帳' },
-                    { v: 'TRANSFER', l: '轉撥／兌換' },
-                    { v: 'EXPENSE', l: '固定支出' }
+                    { v: 'EXPENSE', l: '支出' },
+                    { v: 'POLICY', l: '保單' },
+                    { v: 'TRANSFER', l: '轉撥' },
+                    { v: 'INCOME', l: '收入' }
                   ].map((o) => (
                     <button
                       key={o.v}
                       type="button"
-                      onClick={() => setDraft((p) => Object.assign({}, p, { type: o.v, settledAmount: null }))}
-                      className={`py-2.5 rounded-xl text-[13px] font-semibold border ${
-                        draft.type === o.v ? 'bg-white text-black border-white' : 'bg-black/50 text-zinc-300 border-white/10'
+                      onClick={() => {
+                        setDraft((p) => Object.assign({}, p, {
+                          type: o.v,
+                          categoryId: o.v === 'INCOME' ? ((incomeCats[0] && incomeCats[0].id) || 'cat_salary') : ((expenseCats[0] && expenseCats[0].id) || 'cat_home'),
+                          subCategoryId: ''
+                        }));
+                      }}
+                      className={`py-2 rounded-xl text-[12.5px] font-semibold border transition ${
+                        draft.type === o.v ? 'bg-white text-black border-white' : 'bg-black/45 text-zinc-300 border-white/10'
                       }`}
                     >
                       {o.l}
@@ -2096,96 +2352,298 @@
                 </div>
               </div>
 
-              {draft.type !== 'INCOME' && (
-                <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1.5">來源扣款帳戶（含各幣種）</label>
-                  <select
-                    value={draft.fromKey}
-                    onChange={(e) => setDraft((p) => Object.assign({}, p, { fromKey: e.target.value, settledAmount: null }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
-                  >
-                    {bankOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-                  </select>
-                </div>
-              )}
-
-              {draft.type === 'TRANSFER' && (
-                <div className="flex justify-center">
-                  <button
-                    type="button"
-                    onClick={() => setDraft((p) => Object.assign({}, p, { fromKey: p.toKey, toKey: p.fromKey, settledAmount: null }))}
-                    className="px-3.5 py-1.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-[12px] text-emerald-300 flex items-center gap-1.5"
-                  >
-                    <Icon name="swap" size={14} /> 對調轉出 / 轉入方向
-                  </button>
-                </div>
-              )}
-
-              {draft.type !== 'EXPENSE' && (
-                <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1.5">目標入帳帳戶（可選同行其他幣種）</label>
-                  <select
-                    value={draft.toKey}
-                    onChange={(e) => setDraft((p) => Object.assign({}, p, { toKey: e.target.value, settledAmount: null }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
-                  >
-                    {bankOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-                  </select>
-                </div>
-              )}
-
               <div>
-                <label className="text-[12px] text-zinc-400 block mb-1.5">
-                  {draftIsFx ? `來源扣款金額 (${draftFromP.currency})` : '預設金額'}
-                </label>
-                <NumericInput
-                  value={draft.amount}
-                  currency={draft.type === 'INCOME' ? draftToP.currency : draftFromP.currency}
-                  label="設定分流金額"
-                  quickAdds={[1000, 5000, 10000]}
-                  onChange={(val) => setDraft((p) => Object.assign({}, p, { amount: val, settledAmount: null }))}
+                <label className="text-[12px] text-zinc-400 block mb-1">項目名稱</label>
+                <input
+                  type="text"
+                  placeholder={draft.type === 'EXPENSE' ? '例如：大廈管理費、家傭薪金、寬頻月費' : draft.type === 'POLICY' ? '例如：宏利基金月供、AIA儲蓄＋醫療年繳' : '例如：每月薪資、撥入家庭戶'}
+                  value={draft.name}
+                  onChange={(e) => setDraft((p) => Object.assign({}, p, { name: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
                 />
               </div>
 
-              {draftIsFx && (
-                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-400/25 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                    <span className="font-semibold text-amber-300">
-                      跨幣種折算 ({draftFromP.currency} ➔ {draftToP.currency})
-                    </span>
-                    {draft.settledAmount != null ? (
-                      <button
-                        type="button"
-                        onClick={() => setDraft((p) => Object.assign({}, p, { settledAmount: null }))}
-                        className="text-sky-300 underline"
-                      >
-                        改回自動匯率
-                      </button>
+              {/* Frequency & Schedule Date */}
+              <div className="grid grid-cols-12 gap-2">
+                <div className="col-span-5">
+                  <label className="text-[12px] text-zinc-400 block mb-1">週期頻率</label>
+                  <select
+                    value={draft.frequency}
+                    onChange={(e) => {
+                      const nextF = e.target.value;
+                      setDraft((p) => Object.assign({}, p, {
+                        frequency: nextF,
+                        budgetScope: nextF === 'YEARLY' ? 'YEARLY_ONLY' : 'BOTH'
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                  >
+                    <option value="MONTHLY">每月</option>
+                    <option value="YEARLY">每年</option>
+                    <option value="MANUAL">手動不限期</option>
+                  </select>
+                </div>
+                {draft.frequency === 'YEARLY' && (
+                  <div className="col-span-3">
+                    <label className="text-[12px] text-zinc-400 block mb-1">月份</label>
+                    <select
+                      value={draft.dueMonth}
+                      onChange={(e) => setDraft((p) => Object.assign({}, p, { dueMonth: Number(e.target.value) }))}
+                      className="w-full px-2.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                    >
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{m}月</option>)}
+                    </select>
+                  </div>
+                )}
+                {draft.frequency !== 'MANUAL' && (
+                  <div className={draft.frequency === 'YEARLY' ? 'col-span-4' : 'col-span-7'}>
+                    <label className="text-[12px] text-zinc-400 block mb-1">到期日期</label>
+                    <select
+                      value={draft.dueDay}
+                      onChange={(e) => setDraft((p) => Object.assign({}, p, { dueDay: Number(e.target.value) }))}
+                      className="w-full px-2.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                    >
+                      {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d} 日</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* POLICY-specific fields */}
+              {draft.type === 'POLICY' && (
+                <div className="p-3 rounded-2xl bg-violet-500/10 border border-violet-400/25 space-y-3">
+                  <div>
+                    <label className="text-[12px] text-violet-200 font-semibold block mb-1">對應保單</label>
+                    {policies.length === 0 ? (
+                      <div className="text-[12px] text-amber-300">尚未建立保單，請先至「資產 ➔ 定存投資 ➔ 結單同步」匯入保單。</div>
                     ) : (
-                      <span className="text-zinc-400">依匯率表自動折算</span>
+                      <select
+                        value={draft.policyId}
+                        onChange={(e) => handleDraftPolicyPick(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                      >
+                        <option value="">請選擇保單</option>
+                        {policies.map((p) => (
+                          <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>
+                        ))}
+                      </select>
                     )}
                   </div>
-                  <NumericInput
-                    size="sm"
-                    value={draftDisplayToAmt}
-                    currency={draftToP.currency}
-                    label={`自訂轉入實收金額 (${draftToP.currency})`}
-                    onChange={(val) => setDraft((p) => Object.assign({}, p, { settledAmount: val }))}
-                    className="!text-emerald-400"
-                  />
-                  <div className="text-[11px] text-zinc-400 tabular-nums">
-                    匯率預覽：1 {draftFromP.currency} ≈ {draft.amount > 0 ? (draftDisplayToAmt / draft.amount).toFixed(4) : '-'} {draftToP.currency}（執行時仍可按當日銀行報價微調）
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11.5px] text-zinc-300 block mb-1">儲蓄／基金金額</label>
+                      <NumericInput
+                        size="sm"
+                        value={draft.amount}
+                        currency={(getPolicyObj(draft.policyId) && getPolicyObj(draft.policyId).currency) || state.meta.baseCurrency}
+                        label="保單儲蓄／基金供款額"
+                        onChange={(val) => setDraft((p) => Object.assign({}, p, { amount: val }))}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11.5px] text-rose-300 block mb-1">附加醫療拆單 (選填)</label>
+                      <NumericInput
+                        size="sm"
+                        value={draft.medicalRiderAmount}
+                        currency={(getPolicyObj(draft.policyId) && getPolicyObj(draft.policyId).currency) || state.meta.baseCurrency}
+                        label="純消費醫療附加保費"
+                        onChange={(val) => setDraft((p) => Object.assign({}, p, { medicalRiderAmount: val }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11.5px] text-zinc-400 block mb-1">儲蓄供滿年份 (選填)</label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        placeholder="如 2029（留空持續）"
+                        value={draft.savingsEndYear}
+                        onChange={(e) => setDraft((p) => Object.assign({}, p, { savingsEndYear: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white tabular-nums outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11.5px] text-zinc-400 block mb-1">預選 FPDA 抵扣來源</label>
+                      <select
+                        value={draft.fpdaSourcePolicyId}
+                        onChange={(e) => setDraft((p) => Object.assign({}, p, { fpdaSourcePolicyId: e.target.value }))}
+                        className="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[12.5px] text-white outline-none"
+                      >
+                        <option value="">不預選</option>
+                        {policies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </div>
                   </div>
                 </div>
               )}
 
-              {draft.type === 'EXPENSE' && (
+              {/* Source Account (for TRANSFER / EXPENSE / POLICY) */}
+              {draft.type !== 'INCOME' && (
                 <div>
-                  <label className="text-[12px] text-zinc-400 block mb-1.5">用途分類</label>
+                  <label className="text-[12px] text-zinc-400 block mb-1">
+                    {draft.type === 'TRANSFER' ? '扣款來源帳戶' : '扣款銀行／信用卡'}
+                  </label>
                   <select
-                    value={draft.poolId}
-                    onChange={(e) => setDraft((p) => Object.assign({}, p, { poolId: e.target.value }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[14px] text-white outline-none"
+                    value={draft.fromKey}
+                    onChange={(e) => {
+                      const nextFrom = e.target.value;
+                      const fP = parseKey(nextFrom, allPayOpts);
+                      const tP = parseKey(draft.toKey, bankOpts);
+                      const nextSettled = (draft.type === 'TRANSFER' && fP.currency !== tP.currency)
+                        ? Store.convertBetweenCurrencies(draft.amount, fP.currency, tP.currency, state)
+                        : 0;
+                      setDraft((p) => Object.assign({}, p, { fromKey: nextFrom, settledAmount: nextSettled, manualFx: false }));
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                  >
+                    {(draft.type === 'TRANSFER' ? bankOpts : allPayOpts).map((o) => (
+                      <option key={o.key} value={o.key}>{o.label} ({o.currency})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Target Account (for INCOME / TRANSFER) */}
+              {(draft.type === 'INCOME' || draft.type === 'TRANSFER') && (
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1">目標入帳帳戶</label>
+                  <select
+                    value={draft.toKey}
+                    onChange={(e) => {
+                      const nextTo = e.target.value;
+                      const fP = parseKey(draft.fromKey, bankOpts);
+                      const tP = parseKey(nextTo, bankOpts);
+                      const nextSettled = (draft.type === 'TRANSFER' && fP.currency !== tP.currency)
+                        ? Store.convertBetweenCurrencies(draft.amount, fP.currency, tP.currency, state)
+                        : 0;
+                      setDraft((p) => Object.assign({}, p, { toKey: nextTo, settledAmount: nextSettled, manualFx: false }));
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                  >
+                    {bankOpts.map((o) => <option key={o.key} value={o.key}>{o.label} ({o.currency})</option>)}
+                  </select>
+                </div>
+              )}
+
+              {/* Amount Input for non-POLICY */}
+              {draft.type !== 'POLICY' && (
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1">預設金額</label>
+                  <NumericInput
+                    value={draft.amount}
+                    currency={draft.type === 'INCOME' ? parseKey(draft.toKey, bankOpts).currency : parseKey(draft.fromKey, allPayOpts).currency}
+                    label="輸入預設預約金額"
+                    quickAdds={[500, 1000, 5000]}
+                    onChange={(val) => {
+                      const fP = parseKey(draft.fromKey, bankOpts);
+                      const tP = parseKey(draft.toKey, bankOpts);
+                      const isFx = draft.type === 'TRANSFER' && fP.currency !== tP.currency;
+                      const conv = isFx ? Store.convertBetweenCurrencies(val, fP.currency, tP.currency, state) : 0;
+                      setDraft((p) => Object.assign({}, p, { amount: val, settledAmount: conv, manualFx: false }));
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Cross-Currency Transfer Target Amount */}
+              {draft.type === 'TRANSFER' && (() => {
+                const fP = parseKey(draft.fromKey, bankOpts);
+                const tP = parseKey(draft.toKey, bankOpts);
+                if (!fP.currency || !tP.currency || fP.currency === tP.currency) return null;
+                return (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 space-y-2">
+                    <div className="text-[11.5px] font-semibold text-amber-300">
+                      跨幣種實收 ({fP.currency} ➔ {tP.currency})
+                    </div>
+                    <NumericInput
+                      size="sm"
+                      value={draft.settledAmount || Store.convertBetweenCurrencies(draft.amount, fP.currency, tP.currency, state)}
+                      currency={tP.currency}
+                      label={`輸入實收金額 (${tP.currency})`}
+                      onChange={(val) => setDraft((p) => Object.assign({}, p, { settledAmount: val, manualFx: true }))}
+                      className="!text-emerald-400"
+                    />
+                  </div>
+                );
+              })()}
+
+              {/* Category & Sub-Category for EXPENSE / INCOME */}
+              {(draft.type === 'EXPENSE' || draft.type === 'INCOME') && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">分類大類</label>
+                    <select
+                      value={draft.categoryId}
+                      onChange={(e) => {
+                        const cid = e.target.value;
+                        const effPool = Store.resolveEffectivePoolId(cid, null, state);
+                        setDraft((p) => Object.assign({}, p, { categoryId: cid, subCategoryId: '', poolId: effPool }));
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                    >
+                      {(draft.type === 'INCOME' ? incomeCats : expenseCats).map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">小類別 (選填)</label>
+                    <select
+                      value={draft.subCategoryId}
+                      onChange={(e) => {
+                        const sid = e.target.value;
+                        const effPool = Store.resolveEffectivePoolId(draft.categoryId, sid || null, state);
+                        setDraft((p) => Object.assign({}, p, { subCategoryId: sid, poolId: effPool }));
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                    >
+                      <option value="">不指定</option>
+                      {activeSubList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {/* Funding Pool + Budget Progress Scope (for EXPENSE / POLICY) */}
+              {(draft.type === 'EXPENSE' || draft.type === 'POLICY') && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">
+                      {draft.type === 'POLICY' ? '保單資金池' : '用途資金池'}
+                    </label>
+                    <select
+                      value={draft.poolId}
+                      onChange={(e) => setDraft((p) => Object.assign({}, p, { poolId: e.target.value }))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                    >
+                      {state.pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">進度條計入方式</label>
+                    <select
+                      value={draft.budgetScope}
+                      onChange={(e) => setDraft((p) => Object.assign({}, p, { budgetScope: e.target.value }))}
+                      className="w-full px-2.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[12.5px] text-white outline-none"
+                    >
+                      <option value="BOTH">月與年皆計入</option>
+                      <option value="YEARLY_ONLY">僅計入年度進度</option>
+                      <option value="EXCLUDE">不計入限值進度</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {draft.type === 'POLICY' && Number(draft.medicalRiderAmount || 0) > 0 && (
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1">醫療附加拆單歸屬資金池</label>
+                  <select
+                    value={draft.medicalPoolId}
+                    onChange={(e) => setDraft((p) => Object.assign({}, p, { medicalPoolId: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
                   >
                     {state.pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
@@ -2233,6 +2691,11 @@
         (t) => (t.type === 'RECEIVABLE' || t.type === 'PAYABLE') && !t.isLoanSettled
       );
     }, [state.transactions]);
+
+    const pendingScheduledCount = useMemo(
+      () => Store.getPendingScheduledCount(state),
+      [state.splitRules]
+    );
 
     const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
 
@@ -2409,6 +2872,7 @@
       if (tx.type === 'LOAN_SETTLEMENT') return { label: '結清紀錄', cls: 'bg-emerald-500/15 text-emerald-300' };
       if (tx.type === 'INVEST_FLOW') return { label: tx.flowDirection === 'IN' ? '投資回籠' : '定存 / 投資', cls: 'bg-violet-500/20 text-violet-300' };
       if (tx.type === 'INVEST_SETTLEMENT') return { label: '投資結算', cls: 'bg-amber-500/20 text-amber-300' };
+      if (tx.type === 'POLICY_CONTRIB') return { label: '保單供款', cls: 'bg-violet-500/20 text-violet-300' };
       return { label: '支出', cls: 'bg-white/10 text-zinc-300' };
     };
 
@@ -2472,6 +2936,8 @@
       setExpandedTxId(null);
       if (res.mode === 'PAIRED_DELETE') {
         showToast('已刪除紀錄並還原帳戶餘額');
+      } else if (res.mode === 'PAIRED_POLICY_DELETE') {
+        showToast('已成對撤銷保單供款與醫療拆單，並還原餘額與 FPDA');
       } else if (res.mode === 'REOPEN_LOAN') {
         showToast('已刪除結清紀錄，原單已回復為待收／待還狀態');
       } else if (isCardPay) {
@@ -2520,7 +2986,13 @@
               onClick={() => setSplitOpen(true)}
               className="px-2.5 h-8 rounded-full bg-[#141417] border border-white/[0.08] flex items-center gap-1 text-[12px] font-medium text-zinc-200 whitespace-nowrap active:bg-white/15"
             >
-              <Icon name="split" size={13} /> 分流
+              <Icon name="calendar" size={13} />
+              <span>預約</span>
+              {pendingScheduledCount > 0 && (
+                <span className="ml-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-black text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
+                  {pendingScheduledCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -2657,11 +3129,12 @@
                     const isSettlement = tx.type === 'LOAN_SETTLEMENT';
                     const isInvestFlow = tx.type === 'INVEST_FLOW';
                     const isInvestSettle = tx.type === 'INVEST_SETTLEMENT';
+                    const isPolicyContrib = tx.type === 'POLICY_CONTRIB';
                     const isPositive = tx.type === 'INCOME' || tx.type === 'PAYABLE' || (isSettlement && tx.settlementDirection === 'IN') || (isInvestFlow && tx.flowDirection === 'IN') || (isInvestSettle && (tx.realizedPnl || 0) >= 0);
                     const isTransfer = tx.type === 'TRANSFER';
                     const isReimb = Boolean(tx.cardReimbursement);
                     const isCardPay = isTransfer && tx.toAccountKind === 'CARD';
-                    const showPoolTag = tx.type === 'EXPENSE' || tx.type === 'RECEIVABLE';
+                    const showPoolTag = tx.type === 'EXPENSE' || tx.type === 'RECEIVABLE' || isPolicyContrib;
                     const pool = showPoolTag ? getPoolObj(tx.poolId) : null;
                     const fromLabel = getAccountLabel(tx);
                     const toLabel = isTransfer ? getToAccountLabel(tx) : null;
@@ -2672,14 +3145,18 @@
                       : null;
                     const isCrossCurTx = Boolean(tx.settledCurrency && tx.currency && tx.settledCurrency !== tx.currency);
 
-                    const iconName = isTransfer
+                    const iconName = isPolicyContrib
+                      ? 'shield'
+                      : isTransfer
                       ? 'swap'
                       : (isInvestFlow || isInvestSettle)
                       ? 'trend'
                       : isLoan || isSettlement
                       ? 'users'
                       : (cat ? cat.icon : 'tag');
-                    const iconColor = isReimb
+                    const iconColor = isPolicyContrib
+                      ? '#8B5CF6'
+                      : isReimb
                       ? '#FBBF24'
                       : isCardPay
                       ? '#34D399'
@@ -2735,6 +3212,11 @@
                                     {tx.isLoanSettled
                                       ? '已結清'
                                       : `${tx.type === 'RECEIVABLE' ? '待收' : '待還'}${tx.counterparty ? '·' + tx.counterparty : ''}`}
+                                  </span>
+                                )}
+                                {isPolicyContrib && (
+                                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-violet-500/20 text-violet-300 whitespace-nowrap shrink-0">
+                                    保單供款
                                   </span>
                                 )}
                                 {isSettlement && (
@@ -2895,6 +3377,34 @@
                                 </div>
                               )}
 
+                              {/* Policy Contribution Breakdown (FPDA Offset & Actual Cash Paid) */}
+                              {isPolicyContrib && (
+                                <div className="space-y-1.5">
+                                  {tx.linkedPolicyName && (
+                                    <div className="flex items-start justify-between gap-3">
+                                      <span className="text-zinc-500 shrink-0">目標保單</span>
+                                      <span className="text-violet-300 font-medium text-right">{tx.linkedPolicyName}</span>
+                                    </div>
+                                  )}
+                                  {tx.fpdaRedeem && tx.fpdaRedeem.amountInTargetCur > 0 && (
+                                    <div className="flex items-start justify-between gap-3">
+                                      <span className="text-zinc-500 shrink-0">FPDA 抵扣</span>
+                                      <span className="text-emerald-300 font-medium tabular-nums text-right">
+                                        -{Store.formatMoney(tx.fpdaRedeem.amountInTargetCur, tx.currency)}（{tx.fpdaRedeem.sourcePolicyName}）
+                                      </span>
+                                    </div>
+                                  )}
+                                  {tx.cashPaidAmount != null && tx.cashPaidAmount !== tx.amount && (
+                                    <div className="flex items-start justify-between gap-3">
+                                      <span className="text-zinc-500 shrink-0">帳戶實付</span>
+                                      <span className="text-white font-semibold tabular-nums text-right">
+                                        {Store.formatMoney(tx.cashPaidAmount, tx.currency)}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
                               {/* One-Time Investment Settlement Note */}
                               {isInvestSettle && (
                                 <div className="flex items-start justify-between gap-3">
@@ -2969,7 +3479,7 @@
                                   <Icon name="edit" size={14} /> 調整金額 / 備註
                                 </button>
                               )}
-                              {!isSettlement && !isInvestFlow && !isInvestSettle && !isCardPay && !isReimb && (
+                              {!isSettlement && !isInvestFlow && !isInvestSettle && !isPolicyContrib && !isCardPay && !isReimb && (
                                 <button
                                   type="button"
                                   onClick={() => onEditTx(tx)}
@@ -2992,6 +3502,8 @@
                                   ? '撤銷找數'
                                   : isReimb
                                   ? '撤銷歸墊'
+                                  : isPolicyContrib
+                                  ? (tx.pairedTxId ? '成對撤銷保單與醫療' : '撤銷保單供款並還原')
                                   : '刪除並還原餘額'}
                               </button>
                             </div>

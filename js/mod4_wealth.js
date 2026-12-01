@@ -43,6 +43,37 @@
   ]
 }`;
 
+  const POLICY_AI_PROMPT = `請將我上傳的保險保單結單 PDF（AIA / 宏利等）整理成以下固定 JSON 格式（只輸出 JSON，數值皆為純數字不加千分位）：
+{
+  "schema": "wealth-policy-sync-v1",
+  "statementDate": "YYYY-MM-DD",
+  "label": "保單結單同步 (YYYY-MM)",
+  "policies": [
+    {
+      "insurer": "AIA 或 Manulife",
+      "policyNo": "保單號碼",
+      "name": "保單名稱",
+      "currency": "USD 或 HKD",
+      "statementDate": "YYYY-MM-DD",
+      "accountValue": 0,
+      "surrenderValue": 0,
+      "fpdaBalance": null,
+      "periodPremiumPaid": 0,
+      "periodDividends": 0,
+      "dividendTarget": "FPDA",
+      "periodCharges": 0,
+      "nextPremiumAmount": 0,
+      "medicalRiderAmount": 0,
+      "paymentFrequency": "MONTHLY 或 YEARLY",
+      "nextDueDate": "YYYY-MM-DD",
+      "subHoldings": [
+        { "code": "代號", "name": "基金名稱", "group": "帳戶分類", "units": 0, "unitPrice": 0, "value": 0, "weightPct": 0, "currency": "USD" }
+      ]
+    }
+  ]
+}
+注意：如結單沒有列明現有 FPDA 總結餘，fpdaBalance 填 null（系統會自動把本期 periodDividends 累加進現有 FPDA）；退保價值如無獨立列明則填與 accountValue 相同。`;
+
   function WealthCardAura({ theme }) {
     return (
       <>
@@ -86,6 +117,12 @@
       apr: 3.5,
       startDate: Store.todayISO(),
       maturityDate: addMonthsISO(Store.todayISO(), 6),
+      insurer: '',
+      policyNo: '',
+      surrenderValue: 0,
+      fpdaBalance: 0,
+      cumulativeDividends: 0,
+      cumulativeCharges: 0,
       linkedKey: '',
       note: ''
     });
@@ -103,6 +140,12 @@
       apr: 0,
       startDate: '',
       maturityDate: '',
+      insurer: '',
+      policyNo: '',
+      surrenderValue: 0,
+      fpdaBalance: 0,
+      cumulativeDividends: 0,
+      cumulativeCharges: 0,
       linkedKey: '',
       note: ''
     });
@@ -173,6 +216,32 @@
     const [expandedSnapId, setExpandedSnapId] = useState(null);
     const syncFileInputRef = useRef(null);
 
+    // Policy-specific states (Sub-holdings collapse, Pay Premium Sheet, FPDA/Dividend Sheet)
+    const [subHoldingsOpen, setSubHoldingsOpen] = useState(false);
+    const [polPayOpen, setPolPayOpen] = useState(false);
+    const [polPayDraft, setPolPayDraft] = useState({
+      savingsAmount: 0,
+      medicalAmount: 0,
+      payKey: '',
+      poolId: 'pool_invest',
+      medicalPoolId: 'pool_reserve',
+      budgetScope: 'BOTH',
+      fpdaSourcePolicyId: '',
+      fpdaRedeemAmount: 0,
+      addValueEqualSavings: true,
+      note: ''
+    });
+    const [polFpdaOpen, setPolFpdaOpen] = useState(false);
+    const [polFpdaTab, setPolFpdaTab] = useState('REDEEM'); // REDEEM | DIVIDEND
+    const [polFpdaDraft, setPolFpdaDraft] = useState({
+      redeemMode: 'OFFSET_ONLY',
+      redeemAmount: 0,
+      divTarget: 'FPDA',
+      divAmount: 0,
+      bankKey: '',
+      note: ''
+    });
+
     // All bank/broker balances for linking & cash flow closure
     const bankOptions = useMemo(() => {
       const list = [];
@@ -194,6 +263,29 @@
       });
       return list;
     }, [state.accounts]);
+
+    const allPayOptions = useMemo(() => {
+      const list = bankOptions.map((b) => Object.assign({}, b, { kind: 'ACCOUNT', key: `ACCOUNT::${b.accountId}::${b.balanceId}` }));
+      (state.cards || []).forEach((c) => {
+        list.push({
+          kind: 'CARD',
+          key: `CARD::${c.id}::`,
+          accountId: c.id,
+          balanceId: null,
+          accountType: 'CARD',
+          currency: c.currency,
+          amount: 0,
+          shortLabel: c.name,
+          label: `信用卡 · ${c.name} (${c.currency})`
+        });
+      });
+      return list;
+    }, [bankOptions, state.cards]);
+
+    const activePolicies = useMemo(
+      () => (state.investments || []).filter((x) => x.type === 'INSURANCE' && x.status !== 'CLOSED'),
+      [state.investments]
+    );
 
     const defaultBrokerAccountId = useMemo(() => {
       const brk = (state.accounts || []).find((a) => a.type === 'BROKER');
@@ -288,6 +380,12 @@
         apr: inv.apr || 0,
         startDate: inv.startDate || '',
         maturityDate: inv.maturityDate || '',
+        insurer: inv.insurer || '',
+        policyNo: inv.policyNo || '',
+        surrenderValue: inv.surrenderValue != null ? inv.surrenderValue : (inv.currentValue || 0),
+        fpdaBalance: inv.fpdaBalance || 0,
+        cumulativeDividends: inv.cumulativeDividends || 0,
+        cumulativeCharges: inv.cumulativeCharges || 0,
         linkedKey: lKey,
         note: inv.note || ''
       });
@@ -300,12 +398,14 @@
       let fdBase = 0;
       let tbillBase = 0;
       let equityBase = 0;
+      let policyBase = 0;
       let expectedTermIntBase = 0;
+      let combinedPnlBase = 0;
       const upcomingMaturities = [];
       const dueDcaList = [];
 
       activeInvestments.forEach((inv) => {
-        const m = Store.getInvestmentMetrics(inv);
+        const m = Store.getInvestmentMetrics(inv, state);
         const priB = Store.convertToBase(m.principal, inv.currency, state);
         const valB = Store.convertToBase(m.marketValue, inv.currency, state);
         totalPrincipalBase = Store.round2(totalPrincipalBase + priB);
@@ -317,8 +417,13 @@
         } else if (inv.type === 'TBILL') {
           tbillBase = Store.round2(tbillBase + valB);
           expectedTermIntBase = Store.round2(expectedTermIntBase + Store.convertToBase(m.expectedInterest, inv.currency, state));
+          combinedPnlBase = Store.round2(combinedPnlBase + Store.convertToBase(m.pnl, inv.currency, state));
+        } else if (inv.type === 'INSURANCE') {
+          policyBase = Store.round2(policyBase + valB);
+          combinedPnlBase = Store.round2(combinedPnlBase + Store.convertToBase(m.pnl, inv.currency, state));
         } else {
           equityBase = Store.round2(equityBase + valB);
+          combinedPnlBase = Store.round2(combinedPnlBase + Store.convertToBase(m.pnl, inv.currency, state));
         }
 
         if (m.isTerm && m.remainingDays != null && m.remainingDays <= 14) {
@@ -334,8 +439,8 @@
       const totalValSafe = Math.max(totalValueBase, 1);
       const fdPct = totalValueBase > 0 ? Math.round((fdBase / totalValSafe) * 100) : 0;
       const tbillPct = totalValueBase > 0 ? Math.round((tbillBase / totalValSafe) * 100) : 0;
-      const equityPct = totalValueBase > 0 ? Math.max(0, 100 - fdPct - tbillPct) : 0;
-      const combinedPnlBase = Store.round2(totalValueBase - totalPrincipalBase);
+      const equityPct = totalValueBase > 0 ? Math.round((equityBase / totalValSafe) * 100) : 0;
+      const policyPct = totalValueBase > 0 ? Math.max(0, 100 - fdPct - tbillPct - equityPct) : 0;
 
       return {
         totalPrincipalBase,
@@ -343,9 +448,11 @@
         fdBase,
         tbillBase,
         equityBase,
+        policyBase,
         fdPct,
         tbillPct,
         equityPct,
+        policyPct,
         expectedTermIntBase,
         combinedPnlBase,
         upcomingMaturities: upcomingMaturities.sort((a, b) => (a.m.remainingDays || 0) - (b.m.remainingDays || 0)),
@@ -355,7 +462,8 @@
 
     const filteredActive = useMemo(() => {
       if (filterTab === 'FD') return activeInvestments.filter((x) => x.type === 'FIXED_DEPOSIT' || x.type === 'TBILL');
-      if (filterTab === 'INVEST') return activeInvestments.filter((x) => x.type !== 'FIXED_DEPOSIT' && x.type !== 'TBILL');
+      if (filterTab === 'INVEST') return activeInvestments.filter((x) => x.type !== 'FIXED_DEPOSIT' && x.type !== 'TBILL' && x.type !== 'INSURANCE');
+      if (filterTab === 'POLICY') return activeInvestments.filter((x) => x.type === 'INSURANCE');
       return activeInvestments;
     }, [activeInvestments, filterTab]);
 
@@ -397,37 +505,47 @@
       return Store.checkSufficientBalance(accId, balId, totalReq, dcaExecTarget.currency, state);
     }, [dcaExecTarget, dcaExecDraft.deductFromBank, dcaExecDraft.bankKey, dcaExecDraft.amount, dcaExecDraft.fee, state]);
 
-    // Broker JSON Sync Live Parse & Diff Preview
+    // Unified Broker & Policy JSON Sync Live Parse & Diff Preview
     const syncAnalysis = useMemo(() => {
-      if (!syncOpen || !syncJsonText.trim()) return { parsed: null, preview: null, error: null };
+      if (!syncOpen || !syncJsonText.trim()) return { kind: null, parsed: null, preview: null, error: null };
       try {
-        const parsed = Store.parseBrokerSyncPayload(syncJsonText);
+        const parsed = Store.parseStatementSyncPayload(syncJsonText);
+        if (parsed.kind === 'POLICY') {
+          const preview = Store.previewPolicySync(parsed, state);
+          return { kind: 'POLICY', parsed, preview, error: null };
+        }
         const preview = Store.previewBrokerSync(parsed, syncBrokerAccId, state);
-        return { parsed, preview, error: null };
+        return { kind: 'BROKER', parsed, preview, error: null };
       } catch (err) {
-        return { parsed: null, preview: null, error: err && err.message ? err.message : 'JSON 格式解析失敗' };
+        return { kind: null, parsed: null, preview: null, error: err && err.message ? err.message : 'JSON 格式解析失敗' };
       }
     }, [syncOpen, syncJsonText, syncBrokerAccId, state]);
 
     // ---- Handlers ----
     const openAddSheet = (presetType) => {
-      const t = presetType || (filterTab === 'INVEST' ? 'STOCK_ETF' : 'FIXED_DEPOSIT');
-      const cur = (t === 'STOCK_ETF' || t === 'TBILL') ? 'USD' : state.meta.baseCurrency;
+      const t = presetType || (filterTab === 'POLICY' ? 'INSURANCE' : filterTab === 'INVEST' ? 'STOCK_ETF' : 'FIXED_DEPOSIT');
+      const cur = (t === 'STOCK_ETF' || t === 'TBILL' || t === 'INSURANCE') ? 'USD' : state.meta.baseCurrency;
       const today = Store.todayISO();
-      setEntryMode('NEW_OPEN');
+      setEntryMode(t === 'INSURANCE' ? 'EXISTING' : 'NEW_OPEN');
       setNewInv({
         type: t,
         name: '',
         ticker: '',
         currency: cur,
         principal: t === 'FIXED_DEPOSIT' ? 50000 : 1000,
-        fee: t === 'FIXED_DEPOSIT' ? 0 : 1,
+        fee: (t === 'FIXED_DEPOSIT' || t === 'INSURANCE') ? 0 : 1,
         currentValue: t === 'FIXED_DEPOSIT' ? 50000 : 1000,
         faceValue: t === 'TBILL' ? 10200 : 0,
         shares: 0,
         apr: t === 'FIXED_DEPOSIT' ? 3.5 : (t === 'TBILL' ? 4.3 : 0),
         startDate: today,
         maturityDate: addMonthsISO(today, 6),
+        insurer: t === 'INSURANCE' ? 'AIA' : '',
+        policyNo: '',
+        surrenderValue: t === 'INSURANCE' ? 1000 : 0,
+        fpdaBalance: 0,
+        cumulativeDividends: 0,
+        cumulativeCharges: 0,
         linkedKey: findBestBankKey(t, cur),
         note: ''
       });
@@ -470,6 +588,12 @@
         apr: (newInv.type === 'FIXED_DEPOSIT' || newInv.type === 'TBILL') ? Number(newInv.apr || 0) : null,
         startDate: newInv.startDate,
         maturityDate: (newInv.type === 'FIXED_DEPOSIT' || newInv.type === 'TBILL') ? newInv.maturityDate : null,
+        insurer: newInv.type === 'INSURANCE' ? newInv.insurer : '',
+        policyNo: newInv.type === 'INSURANCE' ? newInv.policyNo : '',
+        surrenderValue: newInv.type === 'INSURANCE' ? Number(newInv.surrenderValue || 0) : null,
+        fpdaBalance: newInv.type === 'INSURANCE' ? Number(newInv.fpdaBalance || 0) : 0,
+        cumulativeDividends: newInv.type === 'INSURANCE' ? Number(newInv.cumulativeDividends || 0) : 0,
+        cumulativeCharges: newInv.type === 'INSURANCE' ? Number(newInv.cumulativeCharges || 0) : 0,
         linkedAccountId,
         linkedBalanceId,
         note: newInv.note
@@ -499,6 +623,12 @@
         apr: (editDraft.type === 'FIXED_DEPOSIT' || editDraft.type === 'TBILL') ? Number(editDraft.apr || 0) : null,
         startDate: editDraft.startDate,
         maturityDate: (editDraft.type === 'FIXED_DEPOSIT' || editDraft.type === 'TBILL') ? editDraft.maturityDate : null,
+        insurer: editDraft.type === 'INSURANCE' ? editDraft.insurer : '',
+        policyNo: editDraft.type === 'INSURANCE' ? editDraft.policyNo : '',
+        surrenderValue: editDraft.type === 'INSURANCE' ? Number(editDraft.surrenderValue || 0) : null,
+        fpdaBalance: editDraft.type === 'INSURANCE' ? Number(editDraft.fpdaBalance || 0) : 0,
+        cumulativeDividends: editDraft.type === 'INSURANCE' ? Number(editDraft.cumulativeDividends || 0) : focusedInv.cumulativeDividends,
+        cumulativeCharges: editDraft.type === 'INSURANCE' ? Number(editDraft.cumulativeCharges || 0) : 0,
         linkedAccountId,
         linkedBalanceId,
         note: editDraft.note
@@ -782,9 +912,129 @@
       e.target.value = '';
     };
 
+    const openPolicyPaySheet = (inv) => {
+      const ps = inv.policySchedule || {};
+      const matchPay = allPayOptions.find((o) => o.kind === 'ACCOUNT' && o.accountId === inv.linkedAccountId)
+        || allPayOptions.find((o) => o.kind === 'ACCOUNT' && o.currency === inv.currency)
+        || allPayOptions[0];
+      setPolPayDraft({
+        savingsAmount: ps.totalPremium || 0,
+        medicalAmount: ps.medicalRiderAmount || 0,
+        payKey: matchPay ? matchPay.key : '',
+        poolId: 'pool_invest',
+        medicalPoolId: 'pool_reserve',
+        budgetScope: ps.frequency === 'YEARLY' ? 'YEARLY_ONLY' : 'BOTH',
+        fpdaSourcePolicyId: '',
+        fpdaRedeemAmount: 0,
+        addValueEqualSavings: inv.policyNo !== 'B423625541',
+        note: ''
+      });
+      setPolPayOpen(true);
+    };
+
+    const handleConfirmPolicyPay = () => {
+      if (!focusedInv) return;
+      const sav = Math.max(0, Number(polPayDraft.savingsAmount || 0));
+      const med = Math.max(0, Number(polPayDraft.medicalAmount || 0));
+      if (sav + med <= 0) {
+        showToast('儲蓄或醫療金額至少一項須大於 0');
+        return;
+      }
+      const picked = allPayOptions.find((o) => o.key === polPayDraft.payKey);
+      Store.payPolicyPremium({
+        policyId: focusedInv.id,
+        savingsAmount: sav,
+        medicalAmount: med,
+        accountKind: picked ? picked.kind : 'ACCOUNT',
+        fromAccountId: picked ? picked.accountId : null,
+        fromBalanceId: picked ? picked.balanceId : null,
+        poolId: polPayDraft.poolId,
+        medicalPoolId: polPayDraft.medicalPoolId,
+        budgetScope: polPayDraft.budgetScope,
+        fpdaSourcePolicyId: polPayDraft.fpdaSourcePolicyId || null,
+        fpdaRedeemAmount: Number(polPayDraft.fpdaRedeemAmount || 0),
+        addValueEqualSavings: polPayDraft.addValueEqualSavings,
+        note: polPayDraft.note
+      });
+      setPolPayOpen(false);
+      showToast(med > 0 ? '已完成保費拆單入帳（儲蓄＋醫療）' : '已記錄保單供款並更新本金');
+    };
+
+    const openPolicyFpdaSheet = (inv, initialTab) => {
+      const bKey = inv.linkedAccountId
+        ? (bankOptions.find((b) => b.accountId === inv.linkedAccountId)?.key || findBestBankKey('INSURANCE', inv.currency))
+        : findBestBankKey('INSURANCE', inv.currency);
+      setPolFpdaTab(initialTab || (Number(inv.fpdaBalance || 0) > 0 ? 'REDEEM' : 'DIVIDEND'));
+      setPolFpdaDraft({
+        redeemMode: 'OFFSET_ONLY',
+        redeemAmount: Store.round2(inv.fpdaBalance || 0),
+        divTarget: 'FPDA',
+        divAmount: 0,
+        bankKey: bKey,
+        note: ''
+      });
+      setPolFpdaOpen(true);
+    };
+
+    const handleConfirmPolicyFpda = () => {
+      if (!focusedInv) return;
+      const [accId, balId] = polFpdaDraft.bankKey ? polFpdaDraft.bankKey.split('::') : [null, null];
+      if (polFpdaTab === 'REDEEM') {
+        const amt = Math.max(0, Number(polFpdaDraft.redeemAmount || 0));
+        if (amt <= 0) {
+          showToast('提領／抵扣金額須大於 0');
+          return;
+        }
+        Store.redeemPolicyFpda(focusedInv.id, {
+          mode: polFpdaDraft.redeemMode,
+          amount: amt,
+          toAccountId: polFpdaDraft.redeemMode === 'TO_BANK' ? accId : null,
+          toBalanceId: polFpdaDraft.redeemMode === 'TO_BANK' ? balId : null
+        });
+        setPolFpdaOpen(false);
+        showToast(polFpdaDraft.redeemMode === 'TO_BANK'
+          ? `已提領 FPDA ${Store.formatMoney(amt, focusedInv.currency)} 至銀行（累計派息完整保留）`
+          : `已標記抵扣 FPDA ${Store.formatMoney(amt, focusedInv.currency)}（累計派息完整保留）`);
+      } else {
+        const amt = Math.max(0, Number(polFpdaDraft.divAmount || 0));
+        if (amt <= 0) {
+          showToast('派息金額須大於 0');
+          return;
+        }
+        Store.recordPolicyDividend(focusedInv.id, {
+          target: polFpdaDraft.divTarget,
+          amount: amt,
+          toAccountId: polFpdaDraft.divTarget === 'BANK' ? accId : null,
+          toBalanceId: polFpdaDraft.divTarget === 'BANK' ? balId : null,
+          note: polFpdaDraft.note
+        });
+        setPolFpdaOpen(false);
+        showToast(polFpdaDraft.divTarget === 'FPDA'
+          ? `已計入 FPDA 派息 ${Store.formatMoney(amt, focusedInv.currency)}`
+          : `已入帳銀行派息 ${Store.formatMoney(amt, focusedInv.currency)}`);
+      }
+    };
+
+    const handleCopyPolicyPrompt = () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(POLICY_AI_PROMPT).then(() => {
+          showToast('已複製保單 PDF 轉 JSON 專用提示詞');
+        }).catch(() => {
+          showToast('複製失敗，請手動展開查看格式');
+        });
+      }
+    };
+
     const handleApplyBrokerSync = () => {
       if (!syncAnalysis.parsed) {
         showToast('請先貼上或上傳有效的結單 JSON');
+        return;
+      }
+      if (syncAnalysis.kind === 'POLICY') {
+        const res = Store.applyPolicySync(syncAnalysis.parsed);
+        setSyncJsonText('');
+        setSyncTab('HISTORY');
+        showToast(`保單同步完成：新增 ${res.createdCnt} 份、更新 ${res.updatedCnt} 份`);
         return;
       }
       const res = Store.applyBrokerSync(syncAnalysis.parsed, {
@@ -837,6 +1087,7 @@
                     {portfolio.fdPct > 0 && <div className="h-full bg-amber-400" style={{ width: `${portfolio.fdPct}%` }} />}
                     {portfolio.tbillPct > 0 && <div className="h-full bg-sky-400" style={{ width: `${portfolio.tbillPct}%` }} />}
                     {portfolio.equityPct > 0 && <div className="h-full bg-emerald-400" style={{ width: `${portfolio.equityPct}%` }} />}
+                    {portfolio.policyPct > 0 && <div className="h-full bg-violet-400" style={{ width: `${portfolio.policyPct}%` }} />}
                   </div>
                   <div className="flex items-center gap-3 flex-wrap text-[10.5px] text-zinc-400 tabular-nums">
                     {portfolio.fdBase > 0 && (
@@ -855,6 +1106,12 @@
                       <span className="inline-flex items-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                         股/ETF {portfolio.equityPct}%
+                      </span>
+                    )}
+                    {portfolio.policyBase > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+                        保單 {portfolio.policyPct}%
                       </span>
                     )}
                   </div>
@@ -948,14 +1205,15 @@
               </div>
             )}
 
-            {/* Category Filter (Low-Risk Term vs Investments) */}
+            {/* Category Filter (All / Term / Equity / Insurance Policies) */}
             <SegmentedControl
               value={filterTab}
               onChange={setFilterTab}
               options={[
                 { value: 'ALL', label: `全部 (${activeInvestments.length})` },
-                { value: 'FD', label: `定期/美債 (${activeInvestments.filter((x) => x.type === 'FIXED_DEPOSIT' || x.type === 'TBILL').length})` },
-                { value: 'INVEST', label: `投資 (${activeInvestments.filter((x) => x.type !== 'FIXED_DEPOSIT' && x.type !== 'TBILL').length})` }
+                { value: 'FD', label: `定期債 (${activeInvestments.filter((x) => x.type === 'FIXED_DEPOSIT' || x.type === 'TBILL').length})` },
+                { value: 'INVEST', label: `股/ETF (${activeInvestments.filter((x) => x.type !== 'FIXED_DEPOSIT' && x.type !== 'TBILL' && x.type !== 'INSURANCE').length})` },
+                { value: 'POLICY', label: `保單 (${activeInvestments.filter((x) => x.type === 'INSURANCE').length})` }
               ]}
             />
 
@@ -1024,13 +1282,28 @@
                             ) : (
                               <>
                                 {bankName && <span className="opacity-50">·</span>}
-                                {inv.shares ? <span>{inv.shares} 股</span> : <span>{inv.currency}</span>}
-                                {inv.lastUpdated && (
-                                  <>
-                                    <span className="opacity-50">·</span>
-                                    <span>估值 {inv.lastUpdated.slice(5)}</span>
-                                  </>
-                                )}
+                                {m.isInsurance ? (
+                                <>
+                                  {inv.insurer && <span>{inv.insurer}</span>}
+                                  {inv.policyNo && <><span className="opacity-50">·</span><span>{inv.policyNo}</span></>}
+                                  {m.fpdaBalance > 0 && (
+                                    <>
+                                      <span className="opacity-50">·</span>
+                                      <span className="text-emerald-200 font-semibold">FPDA {Store.formatMoney(m.fpdaBalance, inv.currency)}</span>
+                                    </>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  {inv.shares ? <span>{inv.shares} 股</span> : <span>{inv.currency}</span>}
+                                  {inv.lastUpdated && (
+                                    <>
+                                      <span className="opacity-50">·</span>
+                                      <span>估值 {inv.lastUpdated.slice(5)}</span>
+                                    </>
+                                  )}
+                                </>
+                              )}
                               </>
                             )}
                           </div>
@@ -1068,6 +1341,19 @@
                               到期 {inv.maturityDate} · 本息 {Store.formatMoney(m.maturityTotal, inv.currency)}
                             </span>
                           </div>
+                        </div>
+                      ) : m.isInsurance ? (
+                        <div className="relative pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-white/80 tabular-nums">
+                          <span>
+                            {Math.abs(m.accountValue - m.surrenderValue) > 1
+                              ? `退保參考 ${Store.formatMoney(m.surrenderValue, inv.currency)}`
+                              : `本金 ${Store.formatMoney(m.principal, inv.currency)}`}
+                          </span>
+                          <span>
+                            {m.cumulativeDividends > 0
+                              ? `累計派息 ${Store.formatMoney(m.cumulativeDividends, inv.currency)}`
+                              : (baseEq != null ? `≈ ${Store.formatMoney(baseEq, state.meta.baseCurrency)}` : `更新 ${inv.lastUpdated || '-'}`)}
+                          </span>
                         </div>
                       ) : baseEq != null ? (
                         <div className="relative pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-white/70 tabular-nums">
@@ -1290,12 +1576,16 @@
                   <div className="relative flex items-end justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-[11.5px] text-white/70 mb-0.5">
-                        {m.isFD ? `定期本金 (${focusedInv.currency})` : `最新市值 (${focusedInv.currency})`}
+                        {m.isFD
+                          ? `定期本金 (${focusedInv.currency})`
+                          : m.isInsurance
+                          ? `${m.valuationMode === 'SURRENDER' ? '退保值＋FPDA' : '保單帳面＋FPDA'} (${focusedInv.currency})`
+                          : `最新市值 (${focusedInv.currency})`}
                         {baseEq != null && (
                           <span className="ml-1.5 text-white/80 tabular-nums">≈ {Store.formatMoney(baseEq, state.meta.baseCurrency)}</span>
                         )}
                       </div>
-                      <div className="text-[31px] font-bold text-white tabular-nums tracking-tight leading-tight break-all">
+                      <div className="text-[28px] font-bold text-white tabular-nums tracking-tight leading-tight whitespace-nowrap overflow-hidden text-ellipsis">
                         {Store.formatMoney(m.marketValue, focusedInv.currency)}
                       </div>
                     </div>
@@ -1329,20 +1619,56 @@
                         </div>
                       </>
                     ) : (
-                      <>
-                        <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
-                          <div className="text-[10.5px] text-white/65">投入成本</div>
-                          <div className="text-[15px] font-bold text-white tabular-nums mt-0.5">
-                            {Store.formatMoney(m.principal, focusedInv.currency)}
+                      m.isInsurance ? (
+                        <>
+                          <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
+                            <div className="text-[10.5px] text-white/65">累計投入本金</div>
+                            <div className="text-[14.5px] font-bold text-white tabular-nums mt-0.5">
+                              {Store.formatMoney(m.principal, focusedInv.currency)}
+                            </div>
                           </div>
-                        </div>
-                        <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
-                          <div className="text-[10.5px] text-white/65">未實現損益</div>
-                          <div className={`text-[15px] font-bold tabular-nums mt-0.5 ${m.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                            {Store.formatMoney(m.pnl, focusedInv.currency, { showPlus: true })} ({m.pnl >= 0 ? '+' : ''}{m.pnlPct}%)
+                          <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
+                            <div className="text-[10.5px] text-white/65">整體總回報（含累計派息）</div>
+                            <div className={`text-[14.5px] font-bold tabular-nums mt-0.5 ${m.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                              {Store.formatMoney(m.pnl, focusedInv.currency, { showPlus: true })} ({m.pnl >= 0 ? '+' : ''}{m.pnlPct}%)
+                            </div>
                           </div>
-                        </div>
-                      </>
+                          <div className="px-3 py-2 rounded-2xl bg-black/25 border border-white/10">
+                            <div className="text-[10px] text-white/65">帳面 / 退保參考值</div>
+                            <div className="text-[12.5px] font-semibold text-white tabular-nums mt-0.5">
+                              {Store.formatMoney(m.accountValue, focusedInv.currency)}
+                              {Math.abs(m.accountValue - m.surrenderValue) > 1 && (
+                                <span className="text-amber-200/90 text-[11px] block">退保 {Store.formatMoney(m.surrenderValue, focusedInv.currency)}</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="px-3 py-2 rounded-2xl bg-black/25 border border-white/10">
+                            <div className="text-[10px] text-white/65">現有 FPDA / 累計總派息</div>
+                            <div className="text-[12.5px] font-semibold text-emerald-200 tabular-nums mt-0.5">
+                              {Store.formatMoney(m.fpdaBalance, focusedInv.currency)}
+                              <span className="text-white/75 text-[11px] block">
+                                累計息 {Store.formatMoney(m.cumulativeDividends, focusedInv.currency)}
+                                {m.cumulativeRedeemed > 0 ? `（已提 ${Store.formatMoney(m.cumulativeRedeemed, focusedInv.currency)}）` : ''}
+                              </span>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
+                            <div className="text-[10.5px] text-white/65">投入成本</div>
+                            <div className="text-[15px] font-bold text-white tabular-nums mt-0.5">
+                              {Store.formatMoney(m.principal, focusedInv.currency)}
+                            </div>
+                          </div>
+                          <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
+                            <div className="text-[10.5px] text-white/65">未實現損益</div>
+                            <div className={`text-[15px] font-bold tabular-nums mt-0.5 ${m.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                              {Store.formatMoney(m.pnl, focusedInv.currency, { showPlus: true })} ({m.pnl >= 0 ? '+' : ''}{m.pnlPct}%)
+                            </div>
+                          </div>
+                        </>
+                      )
                     )}
                   </div>
 
@@ -1529,6 +1855,78 @@
                     </div>
                   )}
 
+                  {editDraft.type === 'INSURANCE' && (
+                    <div className="p-3 rounded-2xl bg-violet-500/10 border border-violet-400/25 space-y-2.5">
+                      <div className="text-[11.5px] font-semibold text-violet-200">保單進階參數</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10.5px] text-zinc-400 block mb-1">保險公司</label>
+                          <input
+                            type="text"
+                            placeholder="AIA / Manulife"
+                            value={editDraft.insurer}
+                            onChange={(e) => setEditDraft((p) => Object.assign({}, p, { insurer: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10.5px] text-zinc-400 block mb-1">保單號碼</label>
+                          <input
+                            type="text"
+                            placeholder="B411134549"
+                            value={editDraft.policyNo}
+                            onChange={(e) => setEditDraft((p) => Object.assign({}, p, { policyNo: e.target.value.toUpperCase() }))}
+                            className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white uppercase outline-none"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10.5px] text-zinc-400 block mb-1">退保參考價值</label>
+                          <NumericInput
+                            size="sm"
+                            value={editDraft.surrenderValue}
+                            currency={editDraft.currency}
+                            label="修改退保參考價值"
+                            onChange={(val) => setEditDraft((p) => Object.assign({}, p, { surrenderValue: val }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10.5px] text-zinc-400 block mb-1">現有 FPDA 結餘</label>
+                          <NumericInput
+                            size="sm"
+                            value={editDraft.fpdaBalance}
+                            currency={editDraft.currency}
+                            label="修改現有 FPDA 儲備金"
+                            onChange={(val) => setEditDraft((p) => Object.assign({}, p, { fpdaBalance: val }))}
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10.5px] text-zinc-400 block mb-1">歷史累計總派息</label>
+                          <NumericInput
+                            size="sm"
+                            value={editDraft.cumulativeDividends}
+                            currency={editDraft.currency}
+                            label="修改歷史累計總派息"
+                            onChange={(val) => setEditDraft((p) => Object.assign({}, p, { cumulativeDividends: val }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10.5px] text-zinc-400 block mb-1">累計內扣費用</label>
+                          <NumericInput
+                            size="sm"
+                            value={editDraft.cumulativeCharges}
+                            currency={editDraft.currency}
+                            label="修改累計保單內扣費用"
+                            onChange={(val) => setEditDraft((p) => Object.assign({}, p, { cumulativeCharges: val }))}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <label className="text-[11px] text-zinc-400 block mb-1">備註</label>
                     <input
@@ -1591,6 +1989,87 @@
                           >
                             登記派息
                           </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : m.isInsurance ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openPolicyPaySheet(focusedInv)}
+                          className="py-3 rounded-2xl bg-emerald-400 text-black text-[13.5px] font-bold active:scale-[0.99] transition"
+                        >
+                          繳付保費 / 拆單
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openPolicyFpdaSheet(focusedInv, Number(focusedInv.fpdaBalance || 0) > 0 ? 'REDEEM' : 'DIVIDEND')}
+                          className="py-3 rounded-2xl bg-violet-500/20 border border-violet-400/35 text-violet-200 text-[13.5px] font-bold active:bg-violet-500/30 transition"
+                        >
+                          FPDA 抵扣 / 派息
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openValSheet(focusedInv)}
+                          className="py-2.5 rounded-xl bg-white/[0.08] text-white text-[12.5px] font-semibold active:bg-white/15"
+                        >
+                          手動更新帳面值
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openSyncSheet('IMPORT')}
+                          className="py-2.5 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-[12.5px] font-semibold active:bg-sky-500/25"
+                        >
+                          結單 JSON 同步
+                        </button>
+                      </div>
+
+                      {m.cumulativeCharges > 0 && (
+                        <div className="px-3 py-2 rounded-xl bg-black/40 border border-white/[0.06] flex items-center justify-between text-[11.5px] tabular-nums">
+                          <span className="text-zinc-400">累計保單內扣費用（保費費＋COI＋月費）</span>
+                          <span className="text-amber-300 font-semibold">{Store.formatMoney(m.cumulativeCharges, focusedInv.currency)}</span>
+                        </div>
+                      )}
+
+                      {/* Collapsible Underlying Fund Holdings */}
+                      {Array.isArray(focusedInv.subHoldings) && focusedInv.subHoldings.length > 0 && (
+                        <div className="rounded-2xl bg-[#111116] border border-white/[0.08] overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setSubHoldingsOpen((p) => !p)}
+                            className="w-full px-3.5 py-2.5 flex items-center justify-between text-left active:bg-white/[0.04]"
+                          >
+                            <span className="text-[12.5px] font-semibold text-white">
+                              底層基金持倉明細 ({focusedInv.subHoldings.length} 隻)
+                            </span>
+                            <Icon name="chevronDown" size={14} className={`text-zinc-400 transition-transform ${subHoldingsOpen ? 'rotate-180' : ''}`} />
+                          </button>
+                          {subHoldingsOpen && (
+                            <div className="border-t border-white/[0.06] divide-y divide-white/[0.05]">
+                              {focusedInv.subHoldings.map((sh, i) => (
+                                <div key={`${sh.code}_${i}`} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      {sh.code && <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-bold text-violet-200 shrink-0">{sh.code}</span>}
+                                      <span className="text-zinc-200 font-medium truncate">{sh.name}</span>
+                                    </div>
+                                    <div className="text-[10.5px] text-zinc-500 mt-0.5">
+                                      {sh.group ? `${sh.group} · ` : ''}
+                                      {sh.units != null ? `${sh.units} 單位` : ''}
+                                      {sh.weightPct != null ? ` · 佔 ${sh.weightPct}%` : ''}
+                                    </div>
+                                  </div>
+                                  <span className="font-semibold text-white shrink-0 whitespace-nowrap">
+                                    {Store.formatMoney(sh.value, sh.currency || focusedInv.currency)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2630,11 +3109,11 @@
           )}
         </BottomSheet>
 
-        {/* ================= SHEET 6: BROKER STATEMENT JSON SYNC & HISTORY ================= */}
+        {/* ================= SHEET 6: UNIFIED STATEMENT JSON SYNC (IBKR + POLICY) ================= */}
         <BottomSheet
           open={syncOpen}
-          title="券商結單 JSON 同步"
-          subtitle="貼上或上傳結單 JSON 以同步持倉及現金"
+          title="結單 JSON 同步（券商／保單）"
+          subtitle="自動識別 IBKR 券商結單或 AIA／宏利保單 JSON"
           maxHeight="90dvh"
           onClose={() => setSyncOpen(false)}
           footer={
@@ -2644,7 +3123,7 @@
                 onClick={handleApplyBrokerSync}
                 className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
               >
-                確認匯入並同步 ({syncAnalysis.preview.counts.create} 新增 · {syncAnalysis.preview.counts.update} 更新)
+                確認匯入{syncAnalysis.kind === 'POLICY' ? '保單' : '券商'}同步 ({syncAnalysis.preview.counts.create} 新增 · {syncAnalysis.preview.counts.update} 更新)
               </button>
             ) : null
           }
@@ -2699,10 +3178,17 @@
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        onClick={handleCopyPolicyPrompt}
+                        className="px-2 py-1 rounded-lg bg-violet-500/20 text-violet-200 text-[11px] font-semibold"
+                      >
+                        複製保單提示詞
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setSyncSchemaHintOpen((p) => !p)}
                         className="text-[11.5px] text-sky-300 underline underline-offset-2"
                       >
-                        {syncSchemaHintOpen ? '收起範例' : '格式範例'}
+                        {syncSchemaHintOpen ? '收起' : '範例'}
                       </button>
                       <button
                         type="button"
@@ -2743,8 +3229,60 @@
                   </div>
                 )}
 
-                {/* Live Diff Preview */}
-                {syncAnalysis.parsed && syncAnalysis.preview && (
+                {/* Live Policy Sync Diff Preview */}
+                {syncAnalysis.kind === 'POLICY' && syncAnalysis.parsed && syncAnalysis.preview && (
+                  <div className="space-y-3">
+                    <div className="p-3.5 rounded-2xl bg-violet-500/15 border border-violet-400/35 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-bold text-violet-200 truncate">{syncAnalysis.parsed.label}</span>
+                        <span className="text-[11px] text-violet-200/80 tabular-nums shrink-0">{syncAnalysis.parsed.statementDate}</span>
+                      </div>
+                      <div className="text-[11.5px] text-zinc-300 tabular-nums">
+                        保單同步：新增 {syncAnalysis.preview.counts.create} 份 · 更新 {syncAnalysis.preview.counts.update} 份
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-[#111116] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+                      {syncAnalysis.preview.diffs.map((d, i) => (
+                        <div key={`${d.policyNo}_${i}`} className="px-3.5 py-2.5 space-y-1.5 text-[12px] tabular-nums">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
+                                d.action === 'CREATE' ? 'bg-sky-500/20 text-sky-300' : 'bg-emerald-500/20 text-emerald-300'
+                              }`}>
+                                {d.action === 'CREATE' ? '新增保單' : '更新估值'}
+                              </span>
+                              <span className="font-bold text-white truncate">{d.name}</span>
+                            </div>
+                            <span className="font-bold text-white shrink-0">
+                              {Store.formatMoney(d.after.accountValue, d.currency)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-zinc-400 flex items-center justify-between gap-2 flex-wrap">
+                            <span>{d.insurer} · {d.policyNo || '-'}</span>
+                            <span>退保參考 {Store.formatMoney(d.after.surrenderValue, d.currency)}</span>
+                          </div>
+                          <div className="text-[11px] text-zinc-400 flex items-center justify-between gap-2 flex-wrap">
+                            <span>FPDA {Store.formatMoney(d.after.fpdaBalance, d.currency)}</span>
+                            <span>
+                              {d.after.periodDividends > 0 ? `本期息 +${Store.formatMoney(d.after.periodDividends, d.currency)} ` : ''}
+                              {d.after.periodCharges > 0 ? `· 扣費 ${Store.formatMoney(d.after.periodCharges, d.currency)}` : ''}
+                              {d.after.subCount > 0 ? ` · ${d.after.subCount} 隻基金` : ''}
+                            </span>
+                          </div>
+                          {d.dupStmt && (
+                            <div className="text-[10.5px] text-amber-300">
+                              提示：此結單日期與上次同步相同，不會重複累加本期派息與費用。
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Broker Diff Preview */}
+                {syncAnalysis.kind === 'BROKER' && syncAnalysis.parsed && syncAnalysis.preview && (
                   <div className="space-y-3">
                     <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 space-y-1">
                       <div className="flex items-center justify-between gap-2">
@@ -2914,6 +3452,265 @@
               </div>
             )}
           </div>
+        </BottomSheet>
+
+        {/* ================= SHEET 7: POLICY PREMIUM PAYMENT (SPLIT + FPDA REDEEM) ================= */}
+        <BottomSheet
+          open={polPayOpen && Boolean(focusedInv)}
+          title={focusedInv ? `繳付保費 · ${focusedInv.name}` : '繳付保費'}
+          subtitle="支援儲蓄主約與醫療附加自動拆單，及跨單抵扣 FPDA 股息"
+          onClose={() => setPolPayOpen(false)}
+          footer={
+            focusedInv ? (() => {
+              const gross = Store.round2(Number(polPayDraft.savingsAmount || 0) + Number(polPayDraft.medicalAmount || 0));
+              const netCash = Math.max(0, Store.round2(gross - Number(polPayDraft.fpdaRedeemAmount || 0)));
+              return (
+                <button
+                  type="button"
+                  onClick={handleConfirmPolicyPay}
+                  className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
+                >
+                  確認入帳（帳戶實付 {Store.formatMoney(netCash, focusedInv.currency)}）
+                </button>
+              );
+            })() : null
+          }
+        >
+          {focusedInv && (() => {
+            const polCur = focusedInv.currency;
+            const gross = Store.round2(Number(polPayDraft.savingsAmount || 0) + Number(polPayDraft.medicalAmount || 0));
+            const fpdaSources = activePolicies.filter((x) => Number(x.fpdaBalance || 0) > 0);
+            const srcObj = fpdaSources.find((x) => x.id === polPayDraft.fpdaSourcePolicyId) || null;
+            const maxFpda = srcObj
+              ? Math.min(gross, Store.convertBetweenCurrencies(srcObj.fpdaBalance, srcObj.currency, polCur, state))
+              : 0;
+            const netCash = Math.max(0, Store.round2(gross - Number(polPayDraft.fpdaRedeemAmount || 0)));
+
+            return (
+              <div className="space-y-3.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">儲蓄／基金主約 ({polCur})</label>
+                    <NumericInput
+                      size="sm"
+                      value={polPayDraft.savingsAmount}
+                      currency={polCur}
+                      label="輸入保單儲蓄／基金本金"
+                      onChange={(val) => setPolPayDraft((p) => Object.assign({}, p, { savingsAmount: val }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[12px] text-rose-300 block mb-1">醫療保障拆單 ({polCur})</label>
+                    <NumericInput
+                      size="sm"
+                      value={polPayDraft.medicalAmount}
+                      currency={polCur}
+                      label="輸入純消費醫療保費（無則填 0）"
+                      onChange={(val) => setPolPayDraft((p) => Object.assign({}, p, { medicalAmount: val }))}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1">扣款銀行或信用卡</label>
+                  <select
+                    value={polPayDraft.payKey}
+                    onChange={(e) => setPolPayDraft((p) => Object.assign({}, p, { payKey: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                  >
+                    {allPayOptions.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                  </select>
+                </div>
+
+                {fpdaSources.length > 0 && (
+                  <div className="p-3 rounded-2xl bg-violet-500/10 border border-violet-400/25 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-violet-200">使用 FPDA 股息儲備抵扣（選填）</span>
+                      {srcObj && maxFpda > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPolPayDraft((p) => Object.assign({}, p, { fpdaRedeemAmount: Store.round2(maxFpda) }))}
+                          className="px-2 py-0.5 rounded-lg bg-violet-500/25 text-[11px] font-bold text-violet-100"
+                        >
+                          全額抵扣
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={polPayDraft.fpdaSourcePolicyId}
+                      onChange={(e) => {
+                        const nid = e.target.value;
+                        const s = fpdaSources.find((x) => x.id === nid);
+                        const autoAmt = s ? Math.min(gross, Store.convertBetweenCurrencies(s.fpdaBalance, s.currency, polCur, state)) : 0;
+                        setPolPayDraft((p) => Object.assign({}, p, { fpdaSourcePolicyId: nid, fpdaRedeemAmount: Store.round2(autoAmt) }));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                    >
+                      <option value="">不抵扣 FPDA</option>
+                      {fpdaSources.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}（現有 FPDA {Store.formatMoney(s.fpdaBalance, s.currency)}）</option>
+                      ))}
+                    </select>
+                    {srcObj && (
+                      <NumericInput
+                        size="sm"
+                        value={polPayDraft.fpdaRedeemAmount}
+                        currency={polCur}
+                        label={`輸入抵扣額（上限 ${Store.formatMoney(maxFpda, polCur)}）`}
+                        onChange={(val) => setPolPayDraft((p) => Object.assign({}, p, { fpdaRedeemAmount: Math.min(maxFpda, Math.max(0, val)) }))}
+                      />
+                    )}
+                    <p className="text-[11px] text-violet-200/75">
+                      抵扣後來源保單 FPDA 結餘會相應扣除，但歷史累計總派息與整體收益紀錄將完整保留。
+                    </p>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">保單資金池</label>
+                    <select
+                      value={polPayDraft.poolId}
+                      onChange={(e) => setPolPayDraft((p) => Object.assign({}, p, { poolId: e.target.value }))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                    >
+                      {state.pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">進度條計入方式</label>
+                    <select
+                      value={polPayDraft.budgetScope}
+                      onChange={(e) => setPolPayDraft((p) => Object.assign({}, p, { budgetScope: e.target.value }))}
+                      className="w-full px-2.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[12.5px] text-white outline-none"
+                    >
+                      <option value="BOTH">月與年皆計入</option>
+                      <option value="YEARLY_ONLY">僅計入年度進度</option>
+                      <option value="EXCLUDE">不計入限值進度</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between text-[12.5px] tabular-nums">
+                  <span className="text-zinc-400">應繳 {Store.formatMoney(gross, polCur)}</span>
+                  <span className="font-bold text-emerald-300">帳戶實付 {Store.formatMoney(netCash, polCur)}</span>
+                </div>
+              </div>
+            );
+          })()}
+        </BottomSheet>
+
+        {/* ================= SHEET 8: POLICY FPDA REDEEM & DIVIDEND ================= */}
+        <BottomSheet
+          open={polFpdaOpen && Boolean(focusedInv)}
+          title={focusedInv ? `FPDA 與派息 · ${focusedInv.name}` : 'FPDA 與派息'}
+          subtitle={focusedInv ? `現有 FPDA ${Store.formatMoney(focusedInv.fpdaBalance || 0, focusedInv.currency)} · 累計派息 ${Store.formatMoney(focusedInv.cumulativeDividends || 0, focusedInv.currency)}` : ''}
+          onClose={() => setPolFpdaOpen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={handleConfirmPolicyFpda}
+              className="w-full py-3.5 rounded-2xl bg-emerald-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
+            >
+              {polFpdaTab === 'REDEEM' ? '確認提取／抵扣 FPDA' : '確認登記派息'}
+            </button>
+          }
+        >
+          {focusedInv && (
+            <div className="space-y-4">
+              <SegmentedControl
+                value={polFpdaTab}
+                onChange={setPolFpdaTab}
+                options={[
+                  { value: 'REDEEM', label: '提取 / 清零 FPDA' },
+                  { value: 'DIVIDEND', label: '手動登記派息' }
+                ]}
+              />
+
+              {polFpdaTab === 'REDEEM' ? (
+                <div className="space-y-3.5">
+                  <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 text-[11.5px] text-emerald-200 leading-relaxed">
+                    提取或清零 FPDA <strong>不會減少</strong>本保單的「歷史累計總派息」與整體投資回報計算，僅清減留在保險公司內尚未動用的現金結餘。
+                  </div>
+
+                  <SegmentedControl
+                    value={polFpdaDraft.redeemMode}
+                    onChange={(v) => setPolFpdaDraft((p) => Object.assign({}, p, { redeemMode: v }))}
+                    options={[
+                      { value: 'OFFSET_ONLY', label: '已抵扣別單保費（清零）' },
+                      { value: 'TO_BANK', label: '提款入銀行活期' }
+                    ]}
+                  />
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[12px] text-zinc-400">提取／抵扣金額 ({focusedInv.currency})</label>
+                      <button
+                        type="button"
+                        onClick={() => setPolFpdaDraft((p) => Object.assign({}, p, { redeemAmount: Store.round2(focusedInv.fpdaBalance || 0) }))}
+                        className="text-[11.5px] font-semibold text-emerald-300"
+                      >
+                        全部清零
+                      </button>
+                    </div>
+                    <NumericInput
+                      size="lg"
+                      value={polFpdaDraft.redeemAmount}
+                      currency={focusedInv.currency}
+                      label="輸入 FPDA 提取／抵扣金額"
+                      onChange={(val) => setPolFpdaDraft((p) => Object.assign({}, p, { redeemAmount: Math.min(Number(focusedInv.fpdaBalance || 0), Math.max(0, val)) }))}
+                    />
+                  </div>
+
+                  {polFpdaDraft.redeemMode === 'TO_BANK' && (
+                    <div>
+                      <label className="text-[12px] text-zinc-400 block mb-1">入帳銀行戶口</label>
+                      <select
+                        value={polFpdaDraft.bankKey}
+                        onChange={(e) => setPolFpdaDraft((p) => Object.assign({}, p, { bankKey: e.target.value }))}
+                        className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                      >
+                        {bankOptions.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  <SegmentedControl
+                    value={polFpdaDraft.divTarget}
+                    onChange={(v) => setPolFpdaDraft((p) => Object.assign({}, p, { divTarget: v }))}
+                    options={[
+                      { value: 'FPDA', label: '存入保單 FPDA 儲備金' },
+                      { value: 'BANK', label: '直接派入銀行活期' }
+                    ]}
+                  />
+                  <div>
+                    <label className="text-[12px] text-zinc-400 block mb-1">派息金額 ({focusedInv.currency})</label>
+                    <NumericInput
+                      size="lg"
+                      value={polFpdaDraft.divAmount}
+                      currency={focusedInv.currency}
+                      label="輸入本次派息金額"
+                      onChange={(val) => setPolFpdaDraft((p) => Object.assign({}, p, { divAmount: val }))}
+                    />
+                  </div>
+                  {polFpdaDraft.divTarget === 'BANK' && (
+                    <div>
+                      <label className="text-[12px] text-zinc-400 block mb-1">入帳銀行戶口</label>
+                      <select
+                        value={polFpdaDraft.bankKey}
+                        onChange={(e) => setPolFpdaDraft((p) => Object.assign({}, p, { bankKey: e.target.value }))}
+                        className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                      >
+                        {bankOptions.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </BottomSheet>
       </div>
     );
