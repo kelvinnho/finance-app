@@ -7,11 +7,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Wealth" />
   <meta name="theme-color" content="#F2F4F8" />
-  <!-- Wealth PWA Stage 6 r1 -->
+  <!-- Wealth PWA Stage 6 r2 -->
   <title>Wealth · 個人財務管理</title>
-  <link rel="manifest" href="./manifest.json?v=2.2-stage6-r1" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2.2-stage6-r1" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=2.2-stage6-r1" />
+  <link rel="manifest" href="./manifest.json?v=2.2-stage6-r2" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2.2-stage6-r2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=2.2-stage6-r2" />
   <script>
     (function initThemeEarly() {
       var mode = 'light';
@@ -54,32 +54,65 @@
   </script>
   <script>
     (function syncViewportHeight() {
+      var probeEl = null;
+      function measureSafeTop() {
+        if (!document.body) return -1;
+        if (!probeEl) {
+          probeEl = document.createElement('div');
+          probeEl.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;padding-top:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none;';
+          document.body.appendChild(probeEl);
+        }
+        var pt = parseFloat(window.getComputedStyle(probeEl).paddingTop);
+        return isNaN(pt) ? 0 : pt;
+      }
+
       function update() {
         var ua = navigator.userAgent || '';
         var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         var isStandalone = window.navigator.standalone === true ||
           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
-        var h;
+        var isLandscape = window.innerWidth > window.innerHeight;
+        var physH = isLandscape
+          ? Math.min(window.screen.width, window.screen.height)
+          : Math.max(window.screen.width, window.screen.height);
+        var innerH = window.innerHeight || document.documentElement.clientHeight || physH;
+        var safeTop = measureSafeTop();
+
+        // Distinguish iOS Edge-to-Edge (black-translucent) vs Below-Status-Bar (default) PWA WebView:
+        // In 'default' mode, iOS starts WebView BELOW the status bar (~47-62px), so safeTop is 0 and innerH < physH - 25.
+        // Forcing physH in 'default' mode overflows the bottom navigation bar off-screen!
+        var isEdgeToEdge = false;
         if (isIOS && isStandalone) {
-          var isLandscape = window.innerWidth > window.innerHeight;
-          var physH = isLandscape
-            ? Math.min(window.screen.width, window.screen.height)
-            : Math.max(window.screen.width, window.screen.height);
-          h = Math.max(window.innerHeight, physH);
-        } else {
-          h = window.innerHeight;
+          if (safeTop >= 20) {
+            isEdgeToEdge = true;
+          } else if (safeTop === -1) {
+            isEdgeToEdge = (physH - innerH) < 25;
+          } else {
+            isEdgeToEdge = false;
+          }
         }
+
+        var h = isEdgeToEdge ? Math.max(innerH, physH) : innerH;
         document.documentElement.style.setProperty('--app-height', h + 'px');
         document.documentElement.setAttribute('data-standalone-ios', (isIOS && isStandalone) ? 'true' : 'false');
+        document.documentElement.setAttribute('data-ios-edge', isEdgeToEdge ? 'true' : 'false');
         window.__VIEWPORT_DIAG__ = {
           isIOS: isIOS,
           isStandalone: isStandalone,
-          innerHeight: window.innerHeight,
+          isEdgeToEdge: isEdgeToEdge,
+          safeTop: safeTop,
+          innerHeight: innerH,
           screenHeight: window.screen.height,
           appliedHeight: h
         };
       }
+
       update();
+      document.addEventListener('DOMContentLoaded', update);
+      window.addEventListener('load', function() {
+        update();
+        setTimeout(update, 120);
+      });
       window.addEventListener('resize', update);
       window.addEventListener('orientationchange', function() { setTimeout(update, 150); });
       window.addEventListener('focusout', function() {
@@ -106,10 +139,10 @@
   <style>
     :root {
       --app-height: 100dvh;
-      --safe-top-pad: max(12px, env(safe-area-inset-top));
+      --safe-top-pad: max(8px, env(safe-area-inset-top, 0px));
     }
-    html[data-standalone-ios="true"] {
-      --safe-top-pad: calc(max(50px, env(safe-area-inset-top)) + 28px);
+    html[data-ios-edge="true"] {
+      --safe-top-pad: calc(max(50px, env(safe-area-inset-top, 0px)) + 16px);
     }
     html, body {
       margin: 0;
@@ -451,22 +484,22 @@
   <script crossorigin src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 
   <!-- Core Store & Cloud Engine (Plain JS, Zero Babel Overhead) -->
-  <script src="./js/store.js?v=2.2-stage6-r1"></script>
-  <script src="./js/cloud.js?v=2.2-stage6-r1"></script>
+  <script src="./js/store.js?v=2.2-stage6-r2"></script>
+  <script src="./js/cloud.js?v=2.2-stage6-r2"></script>
 
   <!-- UI Primitives & Feature Modules -->
-  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.2-stage6-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.2-stage6-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.2-stage6-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.2-stage6-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.2-stage6-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.2-stage6-r1"></script>
-  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.2-stage6-r1"></script>
+  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.2-stage6-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.2-stage6-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.2-stage6-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.2-stage6-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.2-stage6-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.2-stage6-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.2-stage6-r2"></script>
 
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=2.2-stage6-r1').catch(function() {});
+        navigator.serviceWorker.register('./sw.js?v=2.2-stage6-r2').catch(function() {});
       });
     }
   </script>
