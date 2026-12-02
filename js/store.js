@@ -1,9 +1,9 @@
-// store.js · Stage 6 r8 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 6 r9 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 6 r8';
+  const APP_VERSION = 'Stage 6 r9';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [

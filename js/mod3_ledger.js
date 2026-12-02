@@ -142,6 +142,11 @@
 
     // Ref for horizontally scrollable amount display (always shows rightmost typed digits)
     const exprScrollRef = useRef(null);
+    // Refs for native iOS pull-down-to-cancel gesture
+    const sheetRef = useRef(null);
+    const middleScrollRef = useRef(null);
+    const pullStateRef = useRef({ active: false, locked: null, startX: 0, startY: 0, startTime: 0, lastY: 0, canPull: false });
+    const pullCloseTimerRef = useRef(null);
 
     // Quick add sub-category mini-sheet
     const [quickSubOpen, setQuickSubOpen] = useState(false);
@@ -149,7 +154,23 @@
     const [quickSubPool, setQuickSubPool] = useState('');
 
     useEffect(() => {
+      return () => {
+        if (pullCloseTimerRef.current) clearTimeout(pullCloseTimerRef.current);
+      };
+    }, []);
+
+    useEffect(() => {
       if (!open) return;
+      if (pullCloseTimerRef.current) {
+        clearTimeout(pullCloseTimerRef.current);
+        pullCloseTimerRef.current = null;
+      }
+      if (sheetRef.current) {
+        sheetRef.current.style.transition = '';
+        sheetRef.current.style.transform = '';
+        sheetRef.current.style.opacity = '';
+        sheetRef.current.style.borderRadius = '';
+      }
       setPanel('KEYPAD');
       setManualSettled(false);
 
@@ -359,6 +380,85 @@
         }
       }, [txType])
     );
+
+    const handlePullStart = useCallback((e, fromHeader) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      const target = e.target;
+      if (target && target.closest && target.closest('input, textarea, select, [data-no-swipe]')) return;
+      const t = e.touches[0];
+      const scrolledTop = middleScrollRef.current ? middleScrollRef.current.scrollTop : 0;
+      pullStateRef.current = {
+        active: false,
+        locked: null,
+        startX: t.clientX,
+        startY: t.clientY,
+        startTime: Date.now(),
+        lastY: 0,
+        canPull: Boolean(fromHeader || scrolledTop <= 2)
+      };
+      if (!fromHeader && editorSwipeHandlers.onTouchStart) {
+        editorSwipeHandlers.onTouchStart(e);
+      }
+    }, [editorSwipeHandlers]);
+
+    const handlePullMove = useCallback((e) => {
+      const p = pullStateRef.current;
+      if (!p.canPull || !e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - p.startX;
+      const dy = t.clientY - p.startY;
+      if (!p.locked) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (dy > 0 && dy > Math.abs(dx) * 1.2) {
+          p.locked = 'V';
+          p.active = true;
+          if (sheetRef.current) {
+            sheetRef.current.style.transition = 'none';
+          }
+        } else {
+          p.locked = 'H';
+          return;
+        }
+      }
+      if (p.active && sheetRef.current) {
+        const offset = Math.max(0, dy);
+        p.lastY = offset;
+        sheetRef.current.style.transform = `translateY(${offset}px)`;
+        sheetRef.current.style.borderRadius = offset > 6 ? '24px 24px 0 0' : '';
+        sheetRef.current.style.opacity = String(Math.max(0.72, 1 - offset / 1100));
+      }
+    }, []);
+
+    const handlePullEnd = useCallback((e, fromHeader) => {
+      const p = pullStateRef.current;
+      const wasPulling = p.active;
+      const movedY = p.lastY;
+      const elapsed = Math.max(1, Date.now() - p.startTime);
+      pullStateRef.current = { active: false, locked: null, startX: 0, startY: 0, startTime: 0, lastY: 0, canPull: false };
+
+      if (wasPulling && sheetRef.current) {
+        const velocity = movedY / elapsed;
+        if (movedY >= 85 || (movedY >= 42 && velocity >= 0.38)) {
+          sheetRef.current.style.transition = 'transform 0.18s ease-out, opacity 0.18s ease-out';
+          sheetRef.current.style.transform = 'translateY(100%)';
+          sheetRef.current.style.opacity = '0.45';
+          pullCloseTimerRef.current = setTimeout(() => {
+            pullCloseTimerRef.current = null;
+            onClose();
+          }, 175);
+        } else {
+          sheetRef.current.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.22s, opacity 0.22s';
+          sheetRef.current.style.transform = 'translateY(0px)';
+          sheetRef.current.style.borderRadius = '';
+          sheetRef.current.style.opacity = '1';
+        }
+        return;
+      }
+
+      if (!fromHeader && editorSwipeHandlers.onTouchEnd) {
+        editorSwipeHandlers.onTouchEnd(e);
+      }
+    }, [editorSwipeHandlers, onClose]);
 
     if (!open) return null;
 
@@ -596,12 +696,22 @@
 
     return createPortal(
       <div
+        ref={sheetRef}
         className="fixed inset-0 z-[60] bg-[#0B0B0D] flex flex-col overflow-hidden anim-sheet-up"
-        style={{ height: 'var(--app-height, 100dvh)' }}
+        style={{ height: 'var(--app-height, 100dvh)', willChange: 'transform' }}
       >
-        {/* Top Action Bar & 5-Type Selector */}
-        <div className="shrink-0 safe-top bg-[#0B0B0D] border-b border-white/[0.08]">
-          <div className="px-4 h-11 flex items-center justify-between">
+        {/* Top Action Bar & 5-Type Selector (Pull Down to Cancel & Dismiss) */}
+        <div
+          onTouchStart={(e) => handlePullStart(e, true)}
+          onTouchMove={handlePullMove}
+          onTouchEnd={(e) => handlePullEnd(e, true)}
+          onTouchCancel={(e) => handlePullEnd(e, true)}
+          className="shrink-0 safe-top bg-[#0B0B0D] border-b border-white/[0.08]"
+        >
+          <div className="pt-1 pb-0.5 flex justify-center">
+            <div className="w-9 h-1 rounded-full bg-white/20" />
+          </div>
+          <div className="px-4 h-10 flex items-center justify-between">
             <button
               type="button"
               onClick={onClose}
@@ -642,9 +752,13 @@
           </div>
         </div>
 
-        {/* Balanced Middle Section: Spacious Upper Grid + Docked Amount Bar (Swipeable Across TX_TYPES!) */}
+        {/* Balanced Middle Section: Spacious Upper Grid + Docked Amount Bar (Horizontal Swipe TX_TYPES + Pull Down to Cancel!) */}
         <div
-          {...editorSwipeHandlers}
+          ref={middleScrollRef}
+          onTouchStart={(e) => handlePullStart(e, false)}
+          onTouchMove={handlePullMove}
+          onTouchEnd={(e) => handlePullEnd(e, false)}
+          onTouchCancel={(e) => handlePullEnd(e, false)}
           className="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto px-3.5 pt-3.5 pb-3 max-w-[480px] w-full mx-auto"
         >
           <div className="space-y-2.5">
@@ -1801,8 +1915,7 @@
       const fSrc = {};
       const fAmt = {};
       (state.splitRules || []).forEach((r) => {
-        const stInfo = Store.getScheduledRuleStatus(r, today);
-        cm[r.id] = r.enabled !== false && stInfo.isDue;
+        cm[r.id] = false;
         am[r.id] = r.amount;
         mm[r.id] = r.medicalRiderAmount || 0;
         if (r.type === 'TRANSFER') {
@@ -2333,8 +2446,26 @@
                 <>
                   {dueRules.length > 0 && (
                     <div className="space-y-2">
-                      <div className="text-[11.5px] font-semibold text-amber-300 px-1">
-                        本期到期／待執行 ({dueRules.length})
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[11.5px] font-semibold text-amber-300">
+                          本期到期／待執行 ({dueRules.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allDueChecked = dueRules.every(({ rule }) => Boolean(checkedMap[rule.id]));
+                            setCheckedMap((prev) => {
+                              const next = Object.assign({}, prev);
+                              dueRules.forEach(({ rule }) => {
+                                next[rule.id] = !allDueChecked;
+                              });
+                              return next;
+                            });
+                          }}
+                          className="text-[11px] font-semibold text-sky-300 active:opacity-70"
+                        >
+                          {dueRules.every(({ rule }) => Boolean(checkedMap[rule.id])) ? '全部取消勾選' : '全選待執行'}
+                        </button>
                       </div>
                       {dueRules.map(renderRunRow)}
                     </div>

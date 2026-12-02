@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 6 r8 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 6 r9 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -356,11 +356,18 @@
   }
 
   // ---- Pure SVG Snapshot Trend Line Chart (Zero-Truncation Multi-Line Readout) ----
-  function SnapshotTrendChart({ snapshots, baseCurrency, isLight }) {
+  function SnapshotTrendChart({ snapshots, baseCurrency, isLight, preserveOrder = false }) {
     const chrono = useMemo(() => {
-      return [...(snapshots || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-    }, [snapshots]);
+      const arr = [...(snapshots || [])];
+      if (preserveOrder) return arr;
+      return arr.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    }, [snapshots, preserveOrder]);
+    const seriesSig = chrono.map((s) => s.id).join('|');
     const [activeIdx, setActiveIdx] = useState(Math.max(0, chrono.length - 1));
+
+    useEffect(() => {
+      setActiveIdx(Math.max(0, chrono.length - 1));
+    }, [seriesSig]);
 
     if (chrono.length < 2) return null;
 
@@ -1709,16 +1716,17 @@
       };
     }, [state, invWindow, invScope, baseCur, metrics.walletTotal]);
 
-    // Filter & Compute Same-Account Statement Period Performance (Snapshots within Selected Time Scope)
+    // Filter & Compute Period Settlement & Chart Reactive to Top Filter ("全部結單" OR Any Selected Statement Group!)
     const statementPerf = useMemo(() => {
       const all = (state.wealthSnapshots || []).filter((sn) => sn && sn.date);
       const inPeriod = invWindow.bounded
         ? all.filter((sn) => sn.date >= invWindow.start && sn.date <= invWindow.end)
         : all;
 
+      // Sort newest first for display list
       const allDesc = [...inPeriod].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
-      // Group statements by same broker/account (or policy group) so performance deltas NEVER mix unrelated accounts
+      // Build account/source filter chips
       const groupMap = new Map();
       allDesc.forEach((sn) => {
         const gKey = Store.getSnapshotGroupKey(sn);
@@ -1730,72 +1738,154 @@
       });
       const groups = Array.from(groupMap.values());
       const activeGroupKey = stmtGroupFilter !== 'ALL' && groupMap.has(stmtGroupFilter) ? stmtGroupFilter : 'ALL';
+      const activeGroupLabel = activeGroupKey === 'ALL' ? '全部結單' : groupMap.get(activeGroupKey).label;
       const displayList = activeGroupKey === 'ALL' ? allDesc : groupMap.get(activeGroupKey).items;
 
-      // Pick the same-account series eligible for multi-period performance comparison (>= 2 statements)
-      let compareGroup = null;
-      if (activeGroupKey !== 'ALL') {
-        const g = groupMap.get(activeGroupKey);
-        if (g && g.items.length >= 2) compareGroup = g;
+      // Chronological ascending list for the currently selected scope ("全部結單" or single account)
+      const ascRaw = [...displayList].reverse();
+
+      // Aggregate cashflow/periodSummary metrics across ALL statements in the currently selected scope
+      let sumPeriodDivBase = 0;
+      let sumPeriodRealizedBase = 0;
+      let sumPeriodCommBase = 0;
+      let sumPeriodInterestBase = 0;
+      let hasPeriodMetrics = false;
+
+      displayList.forEach((sn) => {
+        const ps = sn.periodSummary;
+        if (!ps) return;
+        (ps.netDividends || []).forEach((d) => {
+          const v = Store.convertToBase(d.net || 0, d.currency, state);
+          if (v !== 0) { sumPeriodDivBase = Store.round2(sumPeriodDivBase + v); hasPeriodMetrics = true; }
+        });
+        (ps.realizedPnl || []).forEach((r) => {
+          const v = Store.convertToBase(r.amount || 0, r.currency, state);
+          if (v !== 0) { sumPeriodRealizedBase = Store.round2(sumPeriodRealizedBase + v); hasPeriodMetrics = true; }
+        });
+        (ps.commissions || []).forEach((c) => {
+          const v = Store.convertToBase(c.amount || 0, c.currency, state);
+          if (v !== 0) { sumPeriodCommBase = Store.round2(sumPeriodCommBase + v); hasPeriodMetrics = true; }
+        });
+        (ps.brokerInterest || []).forEach((bi) => {
+          const v = Store.convertToBase(bi.amount || 0, bi.currency, state);
+          if (v !== 0) { sumPeriodInterestBase = Store.round2(sumPeriodInterestBase + v); hasPeriodMetrics = true; }
+        });
+      });
+
+      // Build chart series & combined totals:
+      // - For "全部結單": carry-forward latest known state per account group at each statement step (NEVER double-counts same account!)
+      // - For a single account: direct chronological sequence of that account's statements
+      let chartSeries = [];
+      let endingValueBase = 0;
+      let endingPrincipalBase = 0;
+      let endingPnlBase = 0;
+      let includedAccountsCount = 0;
+
+      if (activeGroupKey === 'ALL') {
+        const latestByGroup = new Map();
+        chartSeries = ascRaw.map((sn, idx) => {
+          const gk = Store.getSnapshotGroupKey(sn);
+          latestByGroup.set(gk, sn);
+          let vSum = 0;
+          let pSum = 0;
+          let gSum = 0;
+          latestByGroup.forEach((entry) => {
+            const ev = Number(entry.totalValueBase || 0);
+            const ep = Number(entry.totalPrincipalBase || 0);
+            const eg = Number(entry.totalPnlBase != null ? entry.totalPnlBase : (ev - ep));
+            vSum = Store.round2(vSum + ev);
+            pSum = Store.round2(pSum + ep);
+            gSum = Store.round2(gSum + eg);
+          });
+          const accCnt = latestByGroup.size;
+          return {
+            id: `all_${sn.id}_${idx}`,
+            date: sn.date,
+            label: `${sn.label}`,
+            broker: accCnt > 1 ? `合併 ${accCnt} 戶口` : (sn.broker || '結單'),
+            totalValueBase: vSum,
+            totalPrincipalBase: pSum,
+            totalPnlBase: gSum
+          };
+        });
+        includedAccountsCount = latestByGroup.size;
+        if (chartSeries.length > 0) {
+          const lastPt = chartSeries[chartSeries.length - 1];
+          endingValueBase = lastPt.totalValueBase;
+          endingPrincipalBase = lastPt.totalPrincipalBase;
+          endingPnlBase = lastPt.totalPnlBase;
+        }
       } else {
-        compareGroup = groups.find((g) => g.items.length >= 2) || null;
+        chartSeries = ascRaw.map((sn) => {
+          const ev = Number(sn.totalValueBase || 0);
+          const ep = Number(sn.totalPrincipalBase || 0);
+          const eg = Number(sn.totalPnlBase != null ? sn.totalPnlBase : (ev - ep));
+          return {
+            id: sn.id,
+            date: sn.date,
+            label: sn.label,
+            broker: sn.broker || '',
+            totalValueBase: ev,
+            totalPrincipalBase: ep,
+            totalPnlBase: eg
+          };
+        });
+        includedAccountsCount = chartSeries.length > 0 ? 1 : 0;
+        if (chartSeries.length > 0) {
+          const lastPt = chartSeries[chartSeries.length - 1];
+          endingValueBase = lastPt.totalValueBase;
+          endingPrincipalBase = lastPt.totalPrincipalBase;
+          endingPnlBase = lastPt.totalPnlBase;
+        }
       }
 
-      if (!compareGroup) {
-        return {
-          totalCount: allDesc.length,
-          count: displayList.length,
-          groups,
-          activeGroupKey,
-          compareGroupLabel: activeGroupKey !== 'ALL' && groupMap.has(activeGroupKey) ? groupMap.get(activeGroupKey).label : null,
-          canCompute: false,
-          list: displayList,
-          compareSeries: [],
-          firstSnap: null,
-          lastSnap: null,
-          valDelta: 0,
-          valDeltaPct: null,
-          priDelta: 0,
-          pnlDelta: 0,
-          pnlDeltaPct: null
-        };
-      }
+      const endingRoiPct = endingPrincipalBase > 0
+        ? Store.round2((endingPnlBase / endingPrincipalBase) * 100)
+        : null;
 
-      const ascList = [...compareGroup.items].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-      const firstSnap = ascList[0];
-      const lastSnap = ascList[ascList.length - 1];
-      const v0 = Number(firstSnap.totalValueBase || 0);
-      const v1 = Number(lastSnap.totalValueBase || 0);
-      const p0 = Number(firstSnap.totalPrincipalBase || 0);
-      const p1 = Number(lastSnap.totalPrincipalBase || 0);
-      const g0 = Number(firstSnap.totalPnlBase != null ? firstSnap.totalPnlBase : (v0 - p0));
-      const g1 = Number(lastSnap.totalPnlBase != null ? lastSnap.totalPnlBase : (v1 - p1));
+      const hasTrend = chartSeries.length >= 2;
+      const firstPt = hasTrend ? chartSeries[0] : (chartSeries[0] || null);
+      const lastPt = hasTrend ? chartSeries[chartSeries.length - 1] : (chartSeries[0] || null);
 
-      const valDelta = Store.round2(v1 - v0);
-      const valDeltaPct = v0 > 0 ? Store.round2((valDelta / v0) * 100) : null;
-      const priDelta = Store.round2(p1 - p0);
-      const pnlDelta = Store.round2(g1 - g0);
-      const avgBase = p0 > 0 ? p0 : (v0 > 0 ? v0 : 0);
-      const pnlDeltaPct = avgBase > 0 ? Store.round2((pnlDelta / avgBase) * 100) : null;
+      const valDelta = hasTrend ? Store.round2(lastPt.totalValueBase - firstPt.totalValueBase) : 0;
+      const valDeltaPct = hasTrend && firstPt.totalValueBase > 0
+        ? Store.round2((valDelta / firstPt.totalValueBase) * 100)
+        : null;
+      const priDelta = hasTrend ? Store.round2(lastPt.totalPrincipalBase - firstPt.totalPrincipalBase) : 0;
+      const pnlDelta = hasTrend ? Store.round2(lastPt.totalPnlBase - firstPt.totalPnlBase) : 0;
+      const baseForPnlPct = hasTrend ? (firstPt.totalPrincipalBase > 0 ? firstPt.totalPrincipalBase : firstPt.totalValueBase) : 0;
+      const pnlDeltaPct = hasTrend && baseForPnlPct > 0
+        ? Store.round2((pnlDelta / baseForPnlPct) * 100)
+        : null;
 
       return {
         totalCount: allDesc.length,
         count: displayList.length,
         groups,
         activeGroupKey,
-        compareGroupLabel: compareGroup.label,
-        canCompute: true,
+        activeGroupLabel,
+        includedAccountsCount,
         list: displayList,
-        compareSeries: compareGroup.items,
-        firstSnap,
-        lastSnap,
+        chartSeries,
+        hasTrend,
+        firstPt,
+        lastPt,
+        endingValueBase,
+        endingPrincipalBase,
+        endingPnlBase,
+        endingRoiPct,
         valDelta,
         valDeltaPct,
         priDelta,
         pnlDelta,
-        pnlDeltaPct
+        pnlDeltaPct,
+        hasPeriodMetrics,
+        sumPeriodDivBase,
+        sumPeriodRealizedBase,
+        sumPeriodCommBase,
+        sumPeriodInterestBase
       };
-    }, [state.wealthSnapshots, invWindow, stmtGroupFilter]);
+    }, [state, state.wealthSnapshots, invWindow, stmtGroupFilter]);
 
     const cfSavingsBadge = formatSavingsBadge(cashflowData.inc, cashflowData.net, cashflowData.savingsRate);
 
@@ -3226,93 +3316,155 @@
                     </div>
                   )}
 
-                  {/* 1. Same-Account Period Statement Performance Summary Card */}
+                  {/* 1. Dynamic Period Statement Settlement & Chart Card (Follows "全部結單" OR Any Selected Statement Chip!) */}
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[13.5px] font-semibold text-white truncate">
-                        {invWindow.label} 結單業績對比
+                        {invWindow.label} · {statementPerf.activeGroupLabel}業績結算
                       </span>
                       <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
-                        statementPerf.canCompute
+                        statementPerf.count > 0
                           ? 'bg-emerald-500/20 text-emerald-300'
                           : 'bg-white/[0.08] text-zinc-400'
                       }`}>
-                        {statementPerf.canCompute
-                          ? `${statementPerf.compareSeries.length} 期對比`
-                          : (statementPerf.totalCount > 0 ? '單期結單' : '暫無結單')}
+                        {statementPerf.count > 0
+                          ? (statementPerf.activeGroupKey === 'ALL'
+                              ? `共 ${statementPerf.count} 份 · ${statementPerf.includedAccountsCount} 戶`
+                              : `共 ${statementPerf.count} 期`)
+                          : '暫無結單'}
                       </span>
                     </div>
 
-                    {statementPerf.totalCount === 0 ? (
+                    {statementPerf.count === 0 ? (
                       <div className="py-4 text-center text-[12px] text-zinc-500">
                         {invWindow.label} 內尚未同步任何券商或保單結單。
-                      </div>
-                    ) : !statementPerf.canCompute ? (
-                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 space-y-1">
-                        <div className="text-[12px] font-bold text-amber-300">
-                          {statementPerf.compareGroupLabel
-                            ? `「${statementPerf.compareGroupLabel}」期內目前僅有 1 份結單`
-                            : '各券商／保單期內目前各自僅有 1 份結單'}
-                        </div>
-                        <div className="text-[11px] text-zinc-400 leading-relaxed">
-                          不同帳戶的結單不會混合比較；待同一帳戶匯入第 2 期結單後即自動計算該帳戶期內變動，下方已按結單獨立列出各份內容。
-                        </div>
                       </div>
                     ) : (
                       <>
                         <div className="text-[11px] text-zinc-400 tabular-nums">
-                          {statementPerf.compareGroupLabel} · {statementPerf.firstSnap.date} ➔ {statementPerf.lastSnap.date}
+                          {statementPerf.hasTrend
+                            ? `統計區間：${statementPerf.firstPt.date} ➔ ${statementPerf.lastPt.date}${statementPerf.activeGroupKey === 'ALL' ? '（各戶最新結單合併計算）' : ''}`
+                            : `結單日期：${statementPerf.lastPt.date}`}
                         </div>
 
+                        {/* Top 2 Summary Tiles: Combined Ending Market Value & Cumulative PnL */}
                         <div className="grid grid-cols-2 gap-2">
                           <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                            <div className="text-[10.5px] text-zinc-400">期內淨損益變動</div>
+                            <div className="text-[10.5px] text-zinc-400">
+                              {statementPerf.activeGroupKey === 'ALL' ? '全部結單總市值' : '期末持倉市值'}
+                            </div>
                             <FullMoney
-                              amount={statementPerf.pnlDelta}
+                              amount={statementPerf.endingValueBase}
                               currency={baseCur}
-                              showPlus={statementPerf.pnlDelta !== 0}
                               size="md"
-                              className={`font-bold block mt-0.5 ${statementPerf.pnlDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                              className="font-bold text-white block mt-0.5"
                             />
-                            {statementPerf.pnlDeltaPct != null && (
-                              <div className={`text-[10.5px] font-semibold tabular-nums mt-0.5 ${statementPerf.pnlDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {statementPerf.pnlDeltaPct >= 0 ? '+' : ''}{statementPerf.pnlDeltaPct}%
-                              </div>
-                            )}
+                            <div className="text-[10px] text-zinc-500 tabular-nums mt-0.5 truncate">
+                              成本 {Store.formatMoney(statementPerf.endingPrincipalBase, baseCur)}
+                            </div>
                           </div>
                           <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                            <div className="text-[10.5px] text-zinc-400">期內持倉市值變動</div>
+                            <div className="text-[10.5px] text-zinc-400">
+                              {statementPerf.activeGroupKey === 'ALL' ? '全部結單累計損益' : '期末累計損益'}
+                            </div>
                             <FullMoney
-                              amount={statementPerf.valDelta}
+                              amount={statementPerf.endingPnlBase}
                               currency={baseCur}
-                              showPlus={statementPerf.valDelta !== 0}
+                              showPlus={statementPerf.endingPnlBase !== 0}
                               size="md"
-                              className={`font-bold block mt-0.5 ${statementPerf.valDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                              className={`font-bold block mt-0.5 ${statementPerf.endingPnlBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
                             />
-                            {statementPerf.valDeltaPct != null && (
-                              <div className="text-[10.5px] text-zinc-400 tabular-nums mt-0.5">
-                                {statementPerf.valDeltaPct >= 0 ? '+' : ''}{statementPerf.valDeltaPct}%
+                            {statementPerf.endingRoiPct != null && (
+                              <div className={`text-[10.5px] font-semibold tabular-nums mt-0.5 ${statementPerf.endingPnlBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {statementPerf.endingRoiPct >= 0 ? '+' : ''}{statementPerf.endingRoiPct}%
                               </div>
                             )}
                           </div>
                         </div>
 
-                        <div className="divide-y divide-white/[0.06] text-[12px] tabular-nums">
-                          <div className="py-1.5 flex items-center justify-between gap-2">
-                            <span className="text-zinc-400">期初市值 ({statementPerf.firstSnap.date})</span>
-                            <FullMoney amount={statementPerf.firstSnap.totalValueBase} currency={baseCur} size="sm" className="text-zinc-300 font-semibold" />
+                        {/* Aggregated Period Settlement Metrics (Realized PnL, Dividends, Interest, Commissions) */}
+                        {statementPerf.hasPeriodMetrics && (
+                          <div className="divide-y divide-white/[0.06] text-[12px] tabular-nums border-t border-white/[0.06] pt-1">
+                            {statementPerf.sumPeriodRealizedBase !== 0 && (
+                              <div className="py-1.5 flex items-center justify-between gap-2">
+                                <span className="text-zinc-400">期內結單已實現損益</span>
+                                <FullMoney
+                                  amount={statementPerf.sumPeriodRealizedBase}
+                                  currency={baseCur}
+                                  showPlus
+                                  size="sm"
+                                  className={`font-bold ${statementPerf.sumPeriodRealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                                />
+                              </div>
+                            )}
+                            {statementPerf.sumPeriodDivBase !== 0 && (
+                              <div className="py-1.5 flex items-center justify-between gap-2">
+                                <span className="text-zinc-400">期內結單淨股息</span>
+                                <FullMoney amount={statementPerf.sumPeriodDivBase} currency={baseCur} showPlus size="sm" className="text-emerald-400 font-bold" />
+                              </div>
+                            )}
+                            {statementPerf.sumPeriodInterestBase !== 0 && (
+                              <div className="py-1.5 flex items-center justify-between gap-2">
+                                <span className="text-zinc-400">期內經紀商利息</span>
+                                <FullMoney amount={statementPerf.sumPeriodInterestBase} currency={baseCur} showPlus size="sm" className="text-amber-300 font-bold" />
+                              </div>
+                            )}
+                            {statementPerf.sumPeriodCommBase !== 0 && (
+                              <div className="py-1.5 flex items-center justify-between gap-2">
+                                <span className="text-zinc-400">期內交易佣金</span>
+                                <FullMoney amount={statementPerf.sumPeriodCommBase} currency={baseCur} size="sm" className="text-zinc-300 font-semibold" />
+                              </div>
+                            )}
                           </div>
-                          <div className="py-1.5 flex items-center justify-between gap-2">
-                            <span className="text-zinc-400">期末市值 ({statementPerf.lastSnap.date})</span>
-                            <FullMoney amount={statementPerf.lastSnap.totalValueBase} currency={baseCur} size="sm" className="text-white font-bold" />
-                          </div>
-                          <div className="py-1.5 flex items-center justify-between gap-2">
-                            <span className="text-zinc-400">期內投入本金變動</span>
-                            <FullMoney amount={statementPerf.priDelta} currency={baseCur} showPlus={statementPerf.priDelta !== 0} size="sm" className="text-sky-300 font-semibold" />
-                          </div>
-                        </div>
+                        )}
 
-                        <SnapshotTrendChart snapshots={statementPerf.compareSeries} baseCurrency={baseCur} isLight={isLight} />
+                        {/* Multi-Point Period Delta & Interactive Trend Chart */}
+                        {statementPerf.hasTrend ? (
+                          <>
+                            <div className="divide-y divide-white/[0.06] text-[12px] tabular-nums border-t border-white/[0.06] pt-1">
+                              <div className="py-1.5 flex items-center justify-between gap-2">
+                                <span className="text-zinc-400">期內總市值變動</span>
+                                <span className="flex items-center gap-1 shrink-0">
+                                  <FullMoney
+                                    amount={statementPerf.valDelta}
+                                    currency={baseCur}
+                                    showPlus={statementPerf.valDelta !== 0}
+                                    size="sm"
+                                    className={`font-bold ${statementPerf.valDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                                  />
+                                  {statementPerf.valDeltaPct != null && (
+                                    <span className="text-[10.5px] text-zinc-400">({statementPerf.valDeltaPct >= 0 ? '+' : ''}{statementPerf.valDeltaPct}%)</span>
+                                  )}
+                                </span>
+                              </div>
+                              <div className="py-1.5 flex items-center justify-between gap-2">
+                                <span className="text-zinc-400">期內淨損益變動</span>
+                                <FullMoney
+                                  amount={statementPerf.pnlDelta}
+                                  currency={baseCur}
+                                  showPlus={statementPerf.pnlDelta !== 0}
+                                  size="sm"
+                                  className={`font-bold ${statementPerf.pnlDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                                />
+                              </div>
+                              <div className="py-1.5 flex items-center justify-between gap-2">
+                                <span className="text-zinc-400">期內投入本金變動</span>
+                                <FullMoney amount={statementPerf.priDelta} currency={baseCur} showPlus={statementPerf.priDelta !== 0} size="sm" className="text-sky-300 font-semibold" />
+                              </div>
+                            </div>
+
+                            <SnapshotTrendChart
+                              snapshots={statementPerf.chartSeries}
+                              baseCurrency={baseCur}
+                              isLight={isLight}
+                              preserveOrder
+                            />
+                          </>
+                        ) : (
+                          <div className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06] text-[11px] text-zinc-400">
+                            目前此篩選條件下僅有 1 期結單；再匯入新一期結單後將自動繪製多期走勢圖。
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
