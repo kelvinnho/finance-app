@@ -1,21 +1,21 @@
-// Wealth PWA Service Worker · Stage 6 r4
-const CACHE_NAME = 'wealth-pwa-v2.2-stage6-r4';
+// Wealth PWA Service Worker · Stage 6 r6
+const CACHE_NAME = 'wealth-pwa-v2.2-stage6-r6';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './manifest.json?v=2.2-stage6-r4',
-  './apple-touch-icon.png?v=2.2-stage6-r4',
-  './icon-192.png?v=2.2-stage6-r4',
-  './icon-512.png?v=2.2-stage6-r4',
-  './js/store.js?v=2.2-stage6-r4',
-  './js/cloud.js?v=2.2-stage6-r4',
-  './js/ui.js?v=2.2-stage6-r4',
-  './js/mod1_wallet.js?v=2.2-stage6-r4',
-  './js/mod2_cards.js?v=2.2-stage6-r4',
-  './js/mod3_ledger.js?v=2.2-stage6-r4',
-  './js/mod4_wealth.js?v=2.2-stage6-r4',
-  './js/mod5_reports.js?v=2.2-stage6-r4',
-  './js/app.js?v=2.2-stage6-r4'
+  './manifest.json?v=2.2-stage6-r6',
+  './apple-touch-icon.png?v=2.2-stage6-r6',
+  './icon-192.png?v=2.2-stage6-r6',
+  './icon-512.png?v=2.2-stage6-r6',
+  './js/store.js?v=2.2-stage6-r6',
+  './js/cloud.js?v=2.2-stage6-r6',
+  './js/ui.js?v=2.2-stage6-r6',
+  './js/mod1_wallet.js?v=2.2-stage6-r6',
+  './js/mod2_cards.js?v=2.2-stage6-r6',
+  './js/mod3_ledger.js?v=2.2-stage6-r6',
+  './js/mod4_wealth.js?v=2.2-stage6-r6',
+  './js/mod5_reports.js?v=2.2-stage6-r6',
+  './js/app.js?v=2.2-stage6-r6'
 ];
 
 self.addEventListener('install', (event) => {
