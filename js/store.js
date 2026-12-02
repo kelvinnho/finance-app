@@ -1,9 +1,9 @@
-// store.js · Stage 6 r1 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 6 r3 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 6 r1';
+  const APP_VERSION = 'Stage 6 r3';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -1013,6 +1013,9 @@
           cumulativeFees: 0,
           insurer: '',
           policyNo: '',
+          policyKind: null,
+          closeReason: null,
+          finalPayout: null,
           surrenderValue: null,
           fpdaBalance: 0,
           cumulativeRedeemed: 0,
@@ -1028,6 +1031,9 @@
           note: ''
         }, inv || {});
         if (!Array.isArray(baseObj.subHoldings)) baseObj.subHoldings = [];
+        if (baseObj.type === 'INSURANCE' && !baseObj.policyKind) {
+          baseObj.policyKind = inferPolicyKind(baseObj);
+        }
         if (baseObj.type === 'ETF' || baseObj.type === 'STOCK') {
           baseObj.type = 'STOCK_ETF';
         }
@@ -1178,6 +1184,8 @@
       if (mt) mt.setAttribute('content', resolved === 'dark' ? '#000000' : '#F2F4F8');
       const mb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
       if (mb) mb.setAttribute('content', resolved === 'dark' ? 'black-translucent' : 'default');
+      const mcs = document.querySelector('meta[name="color-scheme"]');
+      if (mcs) mcs.setAttribute('content', resolved === 'dark' ? 'dark' : 'light');
     }
     try { localStorage.setItem(THEME_LS_KEY, resolved); } catch (e) {}
   }
@@ -1429,9 +1437,8 @@
     if (hide) return `${sym} •••••`;
     const num = Number(amount || 0);
     const absNum = Math.abs(num);
-    const hasDecimal = Math.abs(absNum - Math.round(absNum)) > 0.001;
     const formatted = absNum.toLocaleString('en-US', {
-      minimumFractionDigits: opts.forceDecimals ? 2 : (hasDecimal ? 2 : 0),
+      minimumFractionDigits: opts.noDecimals ? 0 : 2,
       maximumFractionDigits: 2
     });
     const prefix = num < 0 ? '-' : (opts.showPlus && num > 0 ? '+' : '');
@@ -2314,6 +2321,23 @@
     return Number.isFinite(n) ? n : 0;
   }
 
+  function inferPolicyKind(inv) {
+    if (!inv) return 'ILAS';
+    if (inv.policyKind === 'SAVINGS' || inv.policyKind === 'ILAS') return inv.policyKind;
+    const nm = String(inv.name || '');
+    const pno = String(inv.policyNo || '').toUpperCase();
+    const ps = inv.policySchedule || {};
+    if (
+      pno === 'B423625541' ||
+      /儲蓄|愛無憂|年金|終身壽險/.test(nm) ||
+      Number(ps.medicalRiderAmount || 0) > 0 ||
+      Boolean(ps.savingsEndYear)
+    ) {
+      return 'SAVINGS';
+    }
+    return 'ILAS';
+  }
+
   function normalizeBrokerInvType(rawType) {
     const t = String(rawType || '').toUpperCase().trim();
     if (t === 'FIXED_DEPOSIT' || t === 'FD' || t === 'DEPOSIT') return 'FIXED_DEPOSIT';
@@ -2853,6 +2877,7 @@
     getDefaultExpenseSourceKey,
     getAccountLinkedDeposits,
     getInvestmentMetrics,
+    inferPolicyKind,
     checkSufficientBalance,
     getDcaStatus,
     parseBrokerSyncPayload,
@@ -4393,6 +4418,9 @@
         cumulativeFees: fee,
         insurer: (payload.insurer || '').trim(),
         policyNo: (payload.policyNo || '').trim().toUpperCase(),
+        policyKind: type === 'INSURANCE' ? (payload.policyKind || inferPolicyKind(payload)) : null,
+        closeReason: null,
+        finalPayout: null,
         surrenderValue: payload.surrenderValue != null ? Math.max(0, round2(payload.surrenderValue)) : (type === 'INSURANCE' ? initVal : null),
         fpdaBalance: Math.max(0, round2(payload.fpdaBalance || 0)),
         cumulativeRedeemed: Math.max(0, round2(payload.cumulativeRedeemed || 0)),
@@ -4439,6 +4467,7 @@
       if ('dca' in patch) inv.dca = patch.dca || null;
       if ('insurer' in patch) inv.insurer = String(patch.insurer || '').trim();
       if ('policyNo' in patch) inv.policyNo = String(patch.policyNo || '').trim().toUpperCase();
+      if ('policyKind' in patch) inv.policyKind = patch.policyKind === 'SAVINGS' ? 'SAVINGS' : 'ILAS';
       if ('surrenderValue' in patch) inv.surrenderValue = patch.surrenderValue != null && Number.isFinite(Number(patch.surrenderValue)) ? Math.max(0, round2(patch.surrenderValue)) : null;
       if ('fpdaBalance' in patch && Number.isFinite(Number(patch.fpdaBalance))) inv.fpdaBalance = Math.max(0, round2(patch.fpdaBalance));
       if ('cumulativeDividends' in patch && Number.isFinite(Number(patch.cumulativeDividends))) inv.cumulativeDividends = Math.max(0, round2(patch.cumulativeDividends));
@@ -5293,6 +5322,9 @@
             ticker: p.policyNo,
             insurer: p.insurer,
             policyNo: p.policyNo,
+            policyKind: p.policyKind || inferPolicyKind(p),
+            closeReason: null,
+            finalPayout: null,
             type: 'INSURANCE',
             status: 'ACTIVE',
             entryMode: 'EXISTING',
@@ -5372,6 +5404,93 @@
       state = draft;
       notify();
       return { snap, createdCnt, updatedCnt };
+    },
+
+    closePolicy(policyId, payload) {
+      // payload: { mode: 'MATURED' | 'SURRENDER' | 'STOPPED', payoutAmount, includeFpda,
+      //            creditToBank, toAccountId, toBalanceId, disableLinkedRules, closedDate, note }
+      const draft = cloneState();
+      const pol = draft.investments.find((x) => x.id === policyId && x.type === 'INSURANCE');
+      if (!pol) return null;
+
+      const mode = payload.mode || 'MATURED';
+      const closedDate = payload.closedDate || todayISO();
+      const payout = Math.max(0, round2(payload.payoutAmount != null ? payload.payoutAmount : 0));
+      const availFpda = Math.max(0, round2(pol.fpdaBalance || 0));
+      const fpdaOut = payload.includeFpda !== false ? availFpda : 0;
+      const totalCashOut = round2(payout + fpdaOut);
+
+      // Save pre-close snapshot on the policy so reopenPolicy can cleanly undo if needed
+      pol.preCloseSnapshot = {
+        currentValue: round2(pol.currentValue || 0),
+        surrenderValue: pol.surrenderValue != null ? round2(pol.surrenderValue) : round2(pol.currentValue || 0),
+        fpdaBalance: availFpda
+      };
+
+      // Capital gain/loss only (cumulativeDividends tracked separately -> zero double-counting!)
+      pol.realizedPnl = round2(payout - round2(pol.principal || 0));
+      pol.finalPayout = totalCashOut;
+      pol.closeReason = mode;
+      pol.status = 'CLOSED';
+      pol.closedDate = closedDate;
+      pol.currentValue = 0;
+      pol.surrenderValue = 0;
+      if (fpdaOut > 0) {
+        pol.fpdaBalance = 0;
+        pol.cumulativeRedeemed = round2((pol.cumulativeRedeemed || 0) + fpdaOut);
+      }
+      if (payload.note && String(payload.note).trim()) {
+        pol.note = (pol.note ? pol.note + ' · ' : '') + `完結：${String(payload.note).trim()}`;
+      }
+      pol.lastUpdated = closedDate;
+
+      let creditedBankAmt = 0;
+      let creditedCur = pol.currency;
+      if (payload.creditToBank && totalCashOut > 0 && payload.toAccountId) {
+        const acc = draft.accounts.find((a) => a.id === payload.toAccountId);
+        if (acc && (acc.balances || []).length) {
+          const bal = (payload.toBalanceId ? acc.balances.find((b) => b.id === payload.toBalanceId) : null)
+            || acc.balances.find((b) => b.currency === pol.currency)
+            || acc.balances[0];
+          if (bal) {
+            creditedBankAmt = convertBetweenCurrencies(totalCashOut, pol.currency, bal.currency, draft);
+            creditedCur = bal.currency;
+            adjustAccountOrCard(draft, 'ACCOUNT', acc.id, bal.id, creditedBankAmt);
+          }
+        }
+      }
+
+      // Auto-disable linked scheduled rules in 「明細 ➔ 預約」 so stopped policy stops reminding
+      let disabledRules = 0;
+      if (payload.disableLinkedRules !== false) {
+        (draft.splitRules || []).forEach((r) => {
+          if (r.type === 'POLICY' && r.policyId === policyId && r.enabled !== false) {
+            r.enabled = false;
+            disabledRules++;
+          }
+        });
+      }
+
+      state = draft;
+      notify();
+      return { policy: pol, totalCashOut, creditedBankAmt, creditedCur, disabledRules };
+    },
+
+    reopenPolicy(policyId) {
+      const draft = cloneState();
+      const pol = draft.investments.find((x) => x.id === policyId && x.type === 'INSURANCE');
+      if (!pol || pol.status !== 'CLOSED') return null;
+      const snap = pol.preCloseSnapshot || {};
+      pol.status = 'ACTIVE';
+      pol.closedDate = null;
+      pol.closeReason = null;
+      if (snap.currentValue != null) pol.currentValue = snap.currentValue;
+      if (snap.surrenderValue != null) pol.surrenderValue = snap.surrenderValue;
+      if (snap.fpdaBalance != null) pol.fpdaBalance = snap.fpdaBalance;
+      pol.lastUpdated = todayISO();
+      state = draft;
+      notify();
+      return pol;
     },
 
     deleteWealthSnapshot(snapId) {

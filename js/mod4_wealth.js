@@ -1,4 +1,4 @@
-// mod4_wealth.js · Stage 4 r1
+// mod4_wealth.js · Stage 6 r3
 (function () {
   'use strict';
 
@@ -79,11 +79,11 @@
       <>
         <div
           className="absolute inset-0 pointer-events-none"
-          style={{ background: theme.glow || 'radial-gradient(circle at 86% 14%, rgba(255,255,255,0.20) 0%, transparent 65%)' }}
+          style={{ background: 'linear-gradient(180deg, rgba(15,23,42,0.16) 0%, rgba(15,23,42,0.34) 100%)' }}
         />
         <div
-          className="absolute inset-0 pointer-events-none opacity-40"
-          style={{ background: 'linear-gradient(122deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.02) 34%, transparent 56%)' }}
+          className="absolute inset-0 pointer-events-none"
+          style={{ background: theme.glow || 'radial-gradient(circle at 86% 14%, rgba(255,255,255,0.18) 0%, transparent 65%)' }}
         />
         <div className="absolute -right-8 -bottom-10 w-36 h-36 rounded-full border border-white/[0.08] pointer-events-none" />
         <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent pointer-events-none" />
@@ -100,6 +100,7 @@
     const [flipped, setFlipped] = useState(false);
     const [closedExpanded, setClosedExpanded] = useState(false);
     const [showHiddenClosed, setShowHiddenClosed] = useState(false);
+    const [openGroups, setOpenGroups] = useState({ FIXED_DEPOSIT: false, TBILL: false, STOCK_ETF: false, INSURANCE: false });
 
     // Sheet 1: Add New Investment (Explicit Top Mode: NEW_OPEN vs EXISTING)
     const [addOpen, setAddOpen] = useState(false);
@@ -119,6 +120,7 @@
       maturityDate: addMonthsISO(Store.todayISO(), 6),
       insurer: '',
       policyNo: '',
+      policyKind: 'ILAS',
       surrenderValue: 0,
       fpdaBalance: 0,
       cumulativeDividends: 0,
@@ -142,6 +144,7 @@
       maturityDate: '',
       insurer: '',
       policyNo: '',
+      policyKind: 'ILAS',
       surrenderValue: 0,
       fpdaBalance: 0,
       cumulativeDividends: 0,
@@ -239,6 +242,17 @@
       divTarget: 'FPDA',
       divAmount: 0,
       bankKey: '',
+      note: ''
+    });
+    const [polCloseOpen, setPolCloseOpen] = useState(false);
+    const [polCloseDraft, setPolCloseDraft] = useState({
+      mode: 'MATURED',
+      payoutAmount: 0,
+      includeFpda: true,
+      creditToBank: true,
+      bankKey: '',
+      disableLinkedRules: true,
+      closedDate: Store.todayISO(),
       note: ''
     });
 
@@ -382,6 +396,7 @@
         maturityDate: inv.maturityDate || '',
         insurer: inv.insurer || '',
         policyNo: inv.policyNo || '',
+        policyKind: Store.inferPolicyKind(inv),
         surrenderValue: inv.surrenderValue != null ? inv.surrenderValue : (inv.currentValue || 0),
         fpdaBalance: inv.fpdaBalance || 0,
         cumulativeDividends: inv.cumulativeDividends || 0,
@@ -542,6 +557,7 @@
         maturityDate: addMonthsISO(today, 6),
         insurer: t === 'INSURANCE' ? 'AIA' : '',
         policyNo: '',
+        policyKind: 'ILAS',
         surrenderValue: t === 'INSURANCE' ? 1000 : 0,
         fpdaBalance: 0,
         cumulativeDividends: 0,
@@ -590,6 +606,7 @@
         maturityDate: (newInv.type === 'FIXED_DEPOSIT' || newInv.type === 'TBILL') ? newInv.maturityDate : null,
         insurer: newInv.type === 'INSURANCE' ? newInv.insurer : '',
         policyNo: newInv.type === 'INSURANCE' ? newInv.policyNo : '',
+        policyKind: newInv.type === 'INSURANCE' ? newInv.policyKind : null,
         surrenderValue: newInv.type === 'INSURANCE' ? Number(newInv.surrenderValue || 0) : null,
         fpdaBalance: newInv.type === 'INSURANCE' ? Number(newInv.fpdaBalance || 0) : 0,
         cumulativeDividends: newInv.type === 'INSURANCE' ? Number(newInv.cumulativeDividends || 0) : 0,
@@ -625,6 +642,7 @@
         maturityDate: (editDraft.type === 'FIXED_DEPOSIT' || editDraft.type === 'TBILL') ? editDraft.maturityDate : null,
         insurer: editDraft.type === 'INSURANCE' ? editDraft.insurer : '',
         policyNo: editDraft.type === 'INSURANCE' ? editDraft.policyNo : '',
+        policyKind: editDraft.type === 'INSURANCE' ? editDraft.policyKind : null,
         surrenderValue: editDraft.type === 'INSURANCE' ? Number(editDraft.surrenderValue || 0) : null,
         fpdaBalance: editDraft.type === 'INSURANCE' ? Number(editDraft.fpdaBalance || 0) : 0,
         cumulativeDividends: editDraft.type === 'INSURANCE' ? Number(editDraft.cumulativeDividends || 0) : focusedInv.cumulativeDividends,
@@ -1015,6 +1033,50 @@
       }
     };
 
+    const openPolicyCloseSheet = (inv) => {
+      const m = Store.getInvestmentMetrics(inv, state);
+      const bKey = inv.linkedAccountId
+        ? (bankOptions.find((b) => b.accountId === inv.linkedAccountId)?.key || findBestBankKey('INSURANCE', inv.currency))
+        : findBestBankKey('INSURANCE', inv.currency);
+      setPolCloseDraft({
+        mode: 'MATURED',
+        payoutAmount: m.accountValue,
+        includeFpda: m.fpdaBalance > 0,
+        creditToBank: true,
+        bankKey: bKey,
+        disableLinkedRules: true,
+        closedDate: Store.todayISO(),
+        note: ''
+      });
+      setPolCloseOpen(true);
+    };
+
+    const handleConfirmPolicyClose = () => {
+      if (!focusedInv) return;
+      const [accId, balId] = polCloseDraft.bankKey ? polCloseDraft.bankKey.split('::') : [null, null];
+      if (polCloseDraft.creditToBank && (Number(polCloseDraft.payoutAmount || 0) > 0 || (polCloseDraft.includeFpda && Number(focusedInv.fpdaBalance || 0) > 0)) && !accId) {
+        showToast('請選擇入帳銀行戶口（或關閉同步入帳）');
+        return;
+      }
+      const res = Store.closePolicy(focusedInv.id, {
+        mode: polCloseDraft.mode,
+        payoutAmount: Number(polCloseDraft.payoutAmount || 0),
+        includeFpda: polCloseDraft.includeFpda,
+        creditToBank: polCloseDraft.creditToBank,
+        toAccountId: polCloseDraft.creditToBank ? accId : null,
+        toBalanceId: polCloseDraft.creditToBank ? balId : null,
+        disableLinkedRules: polCloseDraft.disableLinkedRules,
+        closedDate: polCloseDraft.closedDate,
+        note: polCloseDraft.note
+      });
+      setPolCloseOpen(false);
+      setFocusedInvId(null);
+      if (res) {
+        const extra = res.disabledRules > 0 ? `，並已停用 ${res.disabledRules} 項預約` : '';
+        showToast(`已完結保單「${focusedInv.name}」${extra}`);
+      }
+    };
+
     const handleCopyPolicyPrompt = () => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(POLICY_AI_PROMPT).then(() => {
@@ -1054,92 +1116,103 @@
         {/* ================= MODE A: WEALTH OVERVIEW ================= */}
         {!focusedInv && (
           <div className="space-y-4">
-            {/* Luminous Portfolio Summary Card */}
-            <div className="relative rounded-[22px] bg-[#13141A] border border-white/[0.11] p-4 space-y-3 overflow-hidden shadow-lg">
-              <div
-                className="absolute inset-0 pointer-events-none"
-                style={{ background: 'radial-gradient(circle at 90% 8%, rgba(251,191,36,0.16) 0%, rgba(56,189,248,0.08) 45%, transparent 72%)' }}
-              />
-              <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-300/40 to-transparent pointer-events-none" />
+            {/* Luminous Portfolio Summary Card (Zero Wrapping, Zero Truncation) */}
+            {(() => {
+              const totalText = Store.formatMoney(portfolio.totalValueBase, state.meta.baseCurrency);
+              const totalSizeCls = totalText.length >= 18 ? 'text-[22px]' : totalText.length >= 15 ? 'text-[25px]' : 'text-[28px]';
+              return (
+                <div className="relative rounded-[22px] bg-[#13141A] border border-white/[0.11] p-4 space-y-3 overflow-hidden shadow-lg">
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ background: 'radial-gradient(circle at 90% 8%, rgba(251,191,36,0.16) 0%, rgba(56,189,248,0.08) 45%, transparent 72%)' }}
+                  />
+                  <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-300/40 to-transparent pointer-events-none" />
 
-              <div className="relative flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[11.5px] font-medium text-amber-200/90 mb-1">
-                    定存與投資總值 ({state.meta.baseCurrency})
+                  <div className="relative space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-medium text-amber-200/90 whitespace-nowrap">
+                        定存與投資總值 ({state.meta.baseCurrency})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openSyncSheet('IMPORT')}
+                        className="px-3 py-1 rounded-full bg-white/[0.10] border border-white/15 text-[11.5px] font-semibold text-zinc-100 active:bg-white/20 transition shrink-0 whitespace-nowrap"
+                      >
+                        結單同步{snapList.length > 0 ? ` · ${snapList.length}` : ''}
+                      </button>
+                    </div>
+                    <div className={`${totalSizeCls} font-bold text-white tabular-nums tracking-tight leading-none whitespace-nowrap overflow-hidden text-ellipsis`}>
+                      {totalText}
+                    </div>
                   </div>
-                  <div className="text-[30px] font-bold text-white tabular-nums tracking-tight leading-tight break-all">
-                    {Store.formatMoney(portfolio.totalValueBase, state.meta.baseCurrency)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openSyncSheet('IMPORT')}
-                  className="px-3 py-1.5 rounded-full bg-white/[0.10] border border-white/15 text-[11.5px] font-semibold text-zinc-100 active:bg-white/20 transition shrink-0 whitespace-nowrap"
-                >
-                  結單同步{snapList.length > 0 ? ` · ${snapList.length}` : ''}
-                </button>
-              </div>
 
-              {/* 3-Asset-Class Ratio Bar */}
-              {portfolio.totalValueBase > 0 && (
-                <div className="relative space-y-1.5">
-                  <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden flex gap-[1.5px]">
-                    {portfolio.fdPct > 0 && <div className="h-full bg-amber-400" style={{ width: `${portfolio.fdPct}%` }} />}
-                    {portfolio.tbillPct > 0 && <div className="h-full bg-sky-400" style={{ width: `${portfolio.tbillPct}%` }} />}
-                    {portfolio.equityPct > 0 && <div className="h-full bg-emerald-400" style={{ width: `${portfolio.equityPct}%` }} />}
-                    {portfolio.policyPct > 0 && <div className="h-full bg-violet-400" style={{ width: `${portfolio.policyPct}%` }} />}
-                  </div>
-                  <div className="flex items-center gap-3 flex-wrap text-[10.5px] text-zinc-400 tabular-nums">
-                    {portfolio.fdBase > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                        定期 {portfolio.fdPct}%
-                      </span>
-                    )}
-                    {portfolio.tbillBase > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                        美債 {portfolio.tbillPct}%
-                      </span>
-                    )}
-                    {portfolio.equityBase > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                        股/ETF {portfolio.equityPct}%
-                      </span>
-                    )}
-                    {portfolio.policyBase > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
-                        保單 {portfolio.policyPct}%
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
+                  {/* 4-Asset-Class Ratio Bar */}
+                  {portfolio.totalValueBase > 0 && (
+                    <div className="relative space-y-1.5">
+                      <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden flex gap-[1.5px]">
+                        {portfolio.fdPct > 0 && <div className="h-full bg-amber-400" style={{ width: `${portfolio.fdPct}%` }} />}
+                        {portfolio.tbillPct > 0 && <div className="h-full bg-sky-400" style={{ width: `${portfolio.tbillPct}%` }} />}
+                        {portfolio.equityPct > 0 && <div className="h-full bg-emerald-400" style={{ width: `${portfolio.equityPct}%` }} />}
+                        {portfolio.policyPct > 0 && <div className="h-full bg-violet-400" style={{ width: `${portfolio.policyPct}%` }} />}
+                      </div>
+                      <div className="flex items-center gap-3 flex-wrap text-[10.5px] text-zinc-400 tabular-nums">
+                        {portfolio.fdBase > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                            定期 {portfolio.fdPct}%
+                          </span>
+                        )}
+                        {portfolio.tbillBase > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                            美債 {portfolio.tbillPct}%
+                          </span>
+                        )}
+                        {portfolio.equityBase > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                            股/ETF {portfolio.equityPct}%
+                          </span>
+                        )}
+                        {portfolio.policyBase > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+                            保單 {portfolio.policyPct}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
-              <div className="relative pt-2 border-t border-white/[0.06] grid grid-cols-2 gap-3">
-                <div className="min-w-0">
-                  <div className="text-[11px] text-zinc-500">總投入本金</div>
-                  <div className="text-[14.5px] font-semibold text-zinc-200 tabular-nums mt-0.5 whitespace-nowrap">
-                    {Store.formatMoney(portfolio.totalPrincipalBase, state.meta.baseCurrency)}
-                  </div>
-                </div>
-                <div className="min-w-0 text-right">
-                  <div className="text-[11px] text-zinc-500">帳面盈虧 / 預計利息</div>
-                  <div className="text-[14.5px] font-semibold tabular-nums mt-0.5 whitespace-nowrap">
-                    <span className={portfolio.combinedPnlBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                      {Store.formatMoney(portfolio.combinedPnlBase, state.meta.baseCurrency, { showPlus: true })}
-                    </span>
+                  <div className="relative pt-2 border-t border-white/[0.06] space-y-2">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-zinc-500">總投入本金</div>
+                        <div className="text-[13.5px] font-semibold text-zinc-200 tabular-nums mt-0.5 whitespace-nowrap">
+                          {Store.formatMoney(portfolio.totalPrincipalBase, state.meta.baseCurrency)}
+                        </div>
+                      </div>
+                      <div className="min-w-0 text-right">
+                        <div className="text-[11px] text-zinc-500">帳面總盈虧</div>
+                        <div className={`text-[13.5px] font-semibold tabular-nums mt-0.5 whitespace-nowrap ${
+                          portfolio.combinedPnlBase >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}>
+                          {Store.formatMoney(portfolio.combinedPnlBase, state.meta.baseCurrency, { showPlus: true })}
+                        </div>
+                      </div>
+                    </div>
                     {portfolio.expectedTermIntBase > 0 && (
-                      <span className="text-[11px] text-amber-300/90 ml-1">
-                        (息+{Store.formatMoney(portfolio.expectedTermIntBase, state.meta.baseCurrency).replace(/^[A-Z$¥]+\s*/, '')})
-                      </span>
+                      <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/20 flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                        <span className="text-zinc-400">預計定存／美債到期息</span>
+                        <span className="font-bold text-amber-300 whitespace-nowrap">
+                          {Store.formatMoney(portfolio.expectedTermIntBase, state.meta.baseCurrency, { showPlus: true })}
+                        </span>
+                      </div>
                     )}
                   </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Upcoming / Matured Term Reminders */}
             {portfolio.upcomingMaturities.length > 0 && (
@@ -1217,155 +1290,220 @@
               ]}
             />
 
-            {/* Active Holdings List */}
+            {/* Active Holdings List (Collapsible Grouped Accordions in ALL Tab + High-Contrast Cards) */}
             {filteredActive.length === 0 ? (
               <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-8 text-center text-[13px] text-zinc-500">
                 此分類尚無持倉項目，點擊下方按鈕新增或匯入結單 JSON。
               </div>
-            ) : (
-              <div className="space-y-3">
-                {filteredActive.map((inv) => {
-                  const tMeta = getTypeMeta(inv.type);
-                  const theme = getThemeObj(tMeta.theme);
-                  const m = Store.getInvestmentMetrics(inv);
-                  const dcaSt = Store.getDcaStatus(inv);
-                  const bankName = getBankShortLabel(inv.linkedAccountId, inv.linkedBalanceId);
-                  const isForeign = inv.currency !== state.meta.baseCurrency;
-                  const baseEq = isForeign ? Store.convertToBase(m.marketValue, inv.currency, state) : null;
+            ) : (() => {
+              const renderHoldingCard = (inv) => {
+                const tMeta = getTypeMeta(inv.type);
+                const theme = getThemeObj(tMeta.theme);
+                const m = Store.getInvestmentMetrics(inv, state);
+                const dcaSt = Store.getDcaStatus(inv);
+                const bankName = getBankShortLabel(inv.linkedAccountId, inv.linkedBalanceId);
+                const isForeign = inv.currency !== state.meta.baseCurrency;
+                const baseEq = isForeign ? Store.convertToBase(m.marketValue, inv.currency, state) : null;
+                const showTicker = inv.ticker && (!m.isInsurance || String(inv.ticker).toUpperCase() !== String(inv.policyNo || '').toUpperCase());
+                const polKindLabel = m.isInsurance ? (Store.inferPolicyKind(inv) === 'SAVINGS' ? '儲蓄保單' : '投連保單') : tMeta.shortLabel;
 
-                  return (
-                    <button
-                      key={inv.id}
-                      type="button"
-                      onClick={() => setFocusedInvId(inv.id)}
-                      data-card-surface="dark"
-                      style={{ background: theme.bg }}
-                      className="relative block w-full rounded-[22px] border border-white/15 p-4 text-left shadow-lg overflow-hidden active:scale-[0.985] transition space-y-3"
-                    >
-                      <WealthCardAura theme={theme} />
+                return (
+                  <button
+                    key={inv.id}
+                    type="button"
+                    onClick={() => setFocusedInvId(inv.id)}
+                    data-card-surface="dark"
+                    style={{ background: theme.bg }}
+                    className="relative block w-full rounded-[20px] border border-white/20 p-3.5 text-left shadow-md overflow-hidden active:scale-[0.985] transition space-y-2.5"
+                  >
+                    <WealthCardAura theme={theme} />
 
-                      <div className="relative flex items-start justify-between gap-2.5">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-black/35 border border-white/15 shrink-0"
-                              style={{ color: tMeta.color }}
-                            >
-                              {tMeta.shortLabel}
+                    <div className="relative flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-black/45 border border-white/25 text-white shrink-0 whitespace-nowrap">
+                            {polKindLabel}
+                          </span>
+                          <span className="text-[15px] font-bold text-white truncate drop-shadow-sm">{inv.name}</span>
+                          {showTicker && (
+                            <span className="text-[11px] font-semibold text-white/80 shrink-0">{inv.ticker}</span>
+                          )}
+                          {dcaSt.enabled && (
+                            <span className="px-1.5 py-0.5 rounded-md text-[9.5px] font-bold bg-black/45 border border-sky-200/50 text-sky-100 shrink-0">
+                              定投
                             </span>
-                            <span className="text-[15.5px] font-bold text-white truncate">{inv.name}</span>
-                            {inv.ticker && (
-                              <span className="text-[11px] font-semibold text-white/60 shrink-0">{inv.ticker}</span>
-                            )}
-                            {dcaSt.enabled && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[9.5px] font-bold bg-sky-400/25 border border-sky-300/40 text-sky-200 shrink-0">
-                                定投
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="text-[11.5px] text-white/75 mt-1 flex items-center gap-1.5 flex-wrap tabular-nums">
-                            {bankName && <span>{bankName}</span>}
-                            {m.isTerm ? (
-                              <>
-                                {bankName && <span className="opacity-50">·</span>}
-                                <span>{m.impliedApr > 0 ? `年化 ${m.impliedApr}%` : inv.currency}</span>
-                                {inv.maturityDate && (
-                                  <>
-                                    <span className="opacity-50">·</span>
-                                    <span className={m.isMatured ? 'text-emerald-300 font-semibold' : ''}>
-                                      {m.isMatured ? '已到期' : `${m.remainingDays}天後到期`}
-                                    </span>
-                                  </>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                {bankName && <span className="opacity-50">·</span>}
-                                {m.isInsurance ? (
-                                <>
-                                  {inv.insurer && <span>{inv.insurer}</span>}
-                                  {inv.policyNo && <><span className="opacity-50">·</span><span>{inv.policyNo}</span></>}
-                                  {m.fpdaBalance > 0 && (
-                                    <>
-                                      <span className="opacity-50">·</span>
-                                      <span className="text-emerald-200 font-semibold">FPDA {Store.formatMoney(m.fpdaBalance, inv.currency)}</span>
-                                    </>
-                                  )}
-                                </>
-                              ) : (
-                                <>
-                                  {inv.shares ? <span>{inv.shares} 股</span> : <span>{inv.currency}</span>}
-                                  {inv.lastUpdated && (
-                                    <>
-                                      <span className="opacity-50">·</span>
-                                      <span>估值 {inv.lastUpdated.slice(5)}</span>
-                                    </>
-                                  )}
-                                </>
-                              )}
-                              </>
-                            )}
-                          </div>
+                          )}
                         </div>
 
-                        <div className="text-right shrink-0">
-                          <div className="text-[17px] font-bold text-white tabular-nums whitespace-nowrap">
-                            {Store.formatMoney(m.marketValue, inv.currency)}
-                          </div>
-                          <div className="text-[11px] mt-0.5 tabular-nums whitespace-nowrap">
-                            {m.isFD ? (
-                              <span className="text-amber-200 font-medium">
-                                預計利息 {Store.formatMoney(m.expectedInterest, inv.currency, { showPlus: true })}
-                              </span>
-                            ) : (
-                              <span className={m.pnl >= 0 ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold'}>
-                                {Store.formatMoney(m.pnl, inv.currency, { showPlus: true })} ({m.pnl >= 0 ? '+' : ''}{m.pnlPct}%)
-                              </span>
-                            )}
-                          </div>
+                        <div className="text-[11.5px] text-white/90 mt-1 flex items-center gap-1.5 flex-wrap tabular-nums">
+                          {bankName && <span className="font-medium">{bankName}</span>}
+                          {m.isTerm ? (
+                            <>
+                              {bankName && <span className="opacity-60">·</span>}
+                              <span>{m.impliedApr > 0 ? `年化 ${m.impliedApr}%` : inv.currency}</span>
+                              {inv.maturityDate && (
+                                <>
+                                  <span className="opacity-60">·</span>
+                                  <span className={m.isMatured ? 'px-1.5 py-0.5 rounded bg-emerald-500/40 text-white font-bold' : 'font-medium'}>
+                                    {m.isMatured ? '已到期' : `${m.remainingDays}天後到期`}
+                                  </span>
+                                </>
+                              )}
+                            </>
+                          ) : m.isInsurance ? (
+                            <>
+                              {inv.insurer && <span>{inv.insurer}</span>}
+                              {inv.policyNo && <><span className="opacity-60">·</span><span>{inv.policyNo}</span></>}
+                              {m.fpdaBalance > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-black/35 text-emerald-200 font-semibold text-[10.5px]">
+                                  FPDA {Store.formatMoney(m.fpdaBalance, inv.currency)}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {bankName && <span className="opacity-60">·</span>}
+                              {inv.shares ? <span>{inv.shares} 股</span> : <span>{inv.currency}</span>}
+                              {inv.lastUpdated && (
+                                <>
+                                  <span className="opacity-60">·</span>
+                                  <span>估值 {inv.lastUpdated.slice(5)}</span>
+                                </>
+                              )}
+                            </>
+                          )}
                         </div>
                       </div>
 
-                      {m.isTerm && inv.maturityDate ? (
-                        <div className="relative space-y-1">
-                          <div className="h-1.5 rounded-full bg-black/40 overflow-hidden">
-                            <div
-                              className="h-full rounded-full transition-all"
-                              style={{ width: `${m.progressPct}%`, background: tMeta.color }}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between text-[10.5px] text-white/70 tabular-nums">
-                            <span>{inv.startDate ? `${inv.startDate} 起` : '已存進度'} ({m.progressPct}%)</span>
-                            <span>
-                              到期 {inv.maturityDate} · 本息 {Store.formatMoney(m.maturityTotal, inv.currency)}
+                      <div className="text-right shrink-0">
+                        <div className="text-[16.5px] font-bold text-white tabular-nums whitespace-nowrap drop-shadow-sm">
+                          {Store.formatMoney(m.marketValue, inv.currency)}
+                        </div>
+                        <div className="mt-1 flex justify-end">
+                          {m.isFD ? (
+                            <span className="px-2 py-0.5 rounded-lg bg-black/40 border border-white/15 text-[10.5px] text-amber-100 font-semibold tabular-nums whitespace-nowrap">
+                              息 {Store.formatMoney(m.expectedInterest, inv.currency, { showPlus: true })}
+                            </span>
+                          ) : (
+                            <span className={`px-2 py-0.5 rounded-lg bg-black/40 border border-white/15 text-[10.5px] font-bold tabular-nums whitespace-nowrap ${
+                              m.pnl >= 0 ? 'text-emerald-200' : 'text-rose-200'
+                            }`}>
+                              {Store.formatMoney(m.pnl, inv.currency, { showPlus: true })} ({m.pnl >= 0 ? '+' : ''}{m.pnlPct}%)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {m.isTerm && inv.maturityDate ? (
+                      <div className="relative space-y-1">
+                        <div className="h-1.5 rounded-full bg-black/45 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all bg-white/90"
+                            style={{ width: `${m.progressPct}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/90 tabular-nums">
+                          <span className="whitespace-nowrap">{inv.startDate ? `${inv.startDate} 起` : '已存進度'} ({m.progressPct}%)</span>
+                          <span className="whitespace-nowrap truncate">
+                            到期 {inv.maturityDate} · 本息 {Store.formatMoney(m.maturityTotal, inv.currency)}
+                          </span>
+                        </div>
+                      </div>
+                    ) : m.isInsurance ? (
+                      <div className="relative pt-2 border-t border-white/20 flex items-center justify-between gap-2 text-[11px] text-white/90 tabular-nums">
+                        <span className="truncate">
+                          {Math.abs(m.accountValue - m.surrenderValue) > 1
+                            ? `退保參考 ${Store.formatMoney(m.surrenderValue, inv.currency)}`
+                            : `本金 ${Store.formatMoney(m.principal, inv.currency)}`}
+                        </span>
+                        <span className="whitespace-nowrap shrink-0">
+                          {m.cumulativeDividends > 0
+                            ? `累計派息 ${Store.formatMoney(m.cumulativeDividends, inv.currency)}`
+                            : (baseEq != null ? `≈ ${Store.formatMoney(baseEq, state.meta.baseCurrency)}` : `更新 ${inv.lastUpdated || '-'}`)}
+                        </span>
+                      </div>
+                    ) : baseEq != null ? (
+                      <div className="relative pt-2 border-t border-white/20 flex items-center justify-between text-[11px] text-white/90 tabular-nums">
+                        <span>成本 {Store.formatMoney(m.principal, inv.currency)}</span>
+                        <span>折合 ≈ {Store.formatMoney(baseEq, state.meta.baseCurrency)}</span>
+                      </div>
+                    ) : null}
+                  </button>
+                );
+              };
+
+              if (filterTab !== 'ALL') {
+                return <div className="space-y-2.5">{filteredActive.map(renderHoldingCard)}</div>;
+              }
+
+              const groups = Store.INVESTMENT_TYPES.map((t) => {
+                const items = filteredActive.filter((inv) => {
+                  const norm = (inv.type === 'ETF' || inv.type === 'STOCK') ? 'STOCK_ETF' : inv.type;
+                  return norm === t.id;
+                });
+                const sumBase = Store.round2(items.reduce((s, inv) => {
+                  const m = Store.getInvestmentMetrics(inv, state);
+                  return s + Store.convertToBase(m.marketValue, inv.currency, state);
+                }, 0));
+                return { type: t, items, sumBase };
+              }).filter((g) => g.items.length > 0);
+
+              const anyOpen = groups.some((g) => Boolean(openGroups[g.type.id]));
+
+              return (
+                <div className="space-y-2.5">
+                  {groups.length > 1 && (
+                    <div className="flex items-center justify-between px-1 text-[11.5px]">
+                      <span className="text-zinc-500">按資產類別摺疊顯示（點擊展開）</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextState = {};
+                          groups.forEach((g) => { nextState[g.type.id] = !anyOpen; });
+                          setOpenGroups((prev) => Object.assign({}, prev, nextState));
+                        }}
+                        className="text-sky-300 font-semibold"
+                      >
+                        {anyOpen ? '全部收合' : '全部展開'}
+                      </button>
+                    </div>
+                  )}
+
+                  {groups.map((g) => {
+                    const isOpen = Boolean(openGroups[g.type.id]);
+                    return (
+                      <div key={g.type.id} className="rounded-2xl bg-[#111114] border border-white/[0.08] overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setOpenGroups((prev) => Object.assign({}, prev, { [g.type.id]: !isOpen }))}
+                          className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04]"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: g.type.color }} />
+                            <span className="text-[14px] font-bold text-white truncate">{g.type.label}</span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-white/[0.08] text-[10.5px] font-semibold text-zinc-300 tabular-nums shrink-0">
+                              {g.items.length} 筆
                             </span>
                           </div>
-                        </div>
-                      ) : m.isInsurance ? (
-                        <div className="relative pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-white/80 tabular-nums">
-                          <span>
-                            {Math.abs(m.accountValue - m.surrenderValue) > 1
-                              ? `退保參考 ${Store.formatMoney(m.surrenderValue, inv.currency)}`
-                              : `本金 ${Store.formatMoney(m.principal, inv.currency)}`}
-                          </span>
-                          <span>
-                            {m.cumulativeDividends > 0
-                              ? `累計派息 ${Store.formatMoney(m.cumulativeDividends, inv.currency)}`
-                              : (baseEq != null ? `≈ ${Store.formatMoney(baseEq, state.meta.baseCurrency)}` : `更新 ${inv.lastUpdated || '-'}`)}
-                          </span>
-                        </div>
-                      ) : baseEq != null ? (
-                        <div className="relative pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-white/70 tabular-nums">
-                          <span>成本 {Store.formatMoney(m.principal, inv.currency)}</span>
-                          <span>折合 ≈ {Store.formatMoney(baseEq, state.meta.baseCurrency)}</span>
-                        </div>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[13.5px] font-bold text-white tabular-nums whitespace-nowrap">
+                              {Store.formatMoney(g.sumBase, state.meta.baseCurrency)}
+                            </span>
+                            <Icon name="chevronDown" size={14} className={`text-zinc-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                          </div>
+                        </button>
+                        {isOpen && (
+                          <div className="px-3 pb-3 pt-1 border-t border-white/[0.06] space-y-2.5">
+                            {g.items.map(renderHoldingCard)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* Add New Holding Button */}
             <button
@@ -1407,13 +1545,30 @@
                               <div className="min-w-0">
                                 <div className="text-[13.5px] font-semibold text-zinc-300 truncate">{inv.name}</div>
                                 <div className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                                  {tMeta.shortLabel} · 結清於 {inv.closedDate || inv.lastUpdated}
+                                  {tMeta.shortLabel}
+                                  {inv.closeReason === 'MATURED' ? ' (滿期)' : inv.closeReason === 'SURRENDER' ? ' (退保)' : inv.closeReason === 'STOPPED' ? ' (停保)' : ''}
+                                  {' · 結清於 '}{inv.closedDate || inv.lastUpdated}
                                 </div>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <span className={`text-[12.5px] font-semibold tabular-nums mr-1 ${(inv.realizedPnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                                   {Store.formatMoney(inv.realizedPnl || 0, inv.currency, { showPlus: true })}
                                 </span>
+                                {inv.type === 'INSURANCE' && (
+                                  <button
+                                    type="button"
+                                    title="恢復生效"
+                                    onClick={() => {
+                                      if (window.confirm(`確定將保單「${inv.name}」恢復為生效中？（不會自動扣回已退銀行款項）`)) {
+                                        Store.reopenPolicy(inv.id);
+                                        showToast(`已恢復保單「${inv.name}」`);
+                                      }
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-white/[0.08] text-[10.5px] font-semibold text-sky-300"
+                                  >
+                                    恢復
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   title="隱藏"
@@ -1628,9 +1783,12 @@
                             </div>
                           </div>
                           <div className="px-3 py-2.5 rounded-2xl bg-black/30 border border-white/10">
-                            <div className="text-[10.5px] text-white/65">整體總回報（含累計派息）</div>
-                            <div className={`text-[14.5px] font-bold tabular-nums mt-0.5 ${m.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                              {Store.formatMoney(m.pnl, focusedInv.currency, { showPlus: true })} ({m.pnl >= 0 ? '+' : ''}{m.pnlPct}%)
+                            <div className="text-[10.5px] text-white/80 whitespace-nowrap">總回報（含累計派息）</div>
+                            <div className={`text-[14px] font-bold tabular-nums mt-0.5 whitespace-nowrap ${m.pnl >= 0 ? 'text-emerald-200' : 'text-rose-200'}`}>
+                              {Store.formatMoney(m.pnl, focusedInv.currency, { showPlus: true })}
+                            </div>
+                            <div className={`text-[10.5px] font-semibold tabular-nums ${m.pnl >= 0 ? 'text-emerald-200/90' : 'text-rose-200/90'}`}>
+                              ({m.pnl >= 0 ? '+' : ''}{m.pnlPct}%)
                             </div>
                           </div>
                           <div className="px-3 py-2 rounded-2xl bg-black/25 border border-white/10">
@@ -1685,11 +1843,13 @@
                   )}
 
                   {!m.isTerm && (avgCost != null || focusedInv.lastUpdated) && (
-                    <div className="relative flex items-center justify-between text-[11px] text-white/75 tabular-nums gap-2">
+                    <div className="relative flex items-center justify-between text-[11px] text-white/85 tabular-nums gap-2">
                       <span className="truncate">
-                        {focusedInv.shares ? `${focusedInv.shares} 股 · 均價 ${Store.formatMoney(avgCost, focusedInv.currency)} · 現價 ${Store.formatMoney(unitPrice, focusedInv.currency)}` : '未記錄股數'}
+                        {m.isInsurance
+                          ? `${Store.inferPolicyKind(focusedInv) === 'SAVINGS' ? '傳統儲蓄保單' : '投連基金保單'}${focusedInv.startDate ? ` · 起保 ${focusedInv.startDate}` : ''}`
+                          : (focusedInv.shares ? `${focusedInv.shares} 股 · 均價 ${Store.formatMoney(avgCost, focusedInv.currency)} · 現價 ${Store.formatMoney(unitPrice, focusedInv.currency)}` : '未記錄股數')}
                       </span>
-                      <span className="shrink-0">更新 {focusedInv.lastUpdated}</span>
+                      <span className="shrink-0">結單 {focusedInv.lastUpdated}</span>
                     </div>
                   )}
                 </div>
@@ -1858,6 +2018,17 @@
                   {editDraft.type === 'INSURANCE' && (
                     <div className="p-3 rounded-2xl bg-violet-500/10 border border-violet-400/25 space-y-2.5">
                       <div className="text-[11.5px] font-semibold text-violet-200">保單進階參數</div>
+                      <div>
+                        <label className="text-[10.5px] text-zinc-400 block mb-1">保單屬性分類（用於報表分開統計）</label>
+                        <select
+                          value={editDraft.policyKind || 'ILAS'}
+                          onChange={(e) => setEditDraft((p) => Object.assign({}, p, { policyKind: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
+                        >
+                          <option value="ILAS">投連基金保單（如 AIA 您想、宏利傲峰）</option>
+                          <option value="SAVINGS">傳統儲蓄保單（如 AIA 愛無憂5）</option>
+                        </select>
+                      </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
                           <label className="text-[10.5px] text-zinc-400 block mb-1">保險公司</label>
@@ -2021,17 +2192,17 @@
                         </button>
                         <button
                           type="button"
-                          onClick={() => openSyncSheet('IMPORT')}
-                          className="py-2.5 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-[12.5px] font-semibold active:bg-sky-500/25"
+                          onClick={() => openPolicyCloseSheet(focusedInv)}
+                          className="py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[12.5px] font-semibold active:bg-amber-500/25"
                         >
-                          結單 JSON 同步
+                          完結 / 停止保單
                         </button>
                       </div>
 
                       {m.cumulativeCharges > 0 && (
-                        <div className="px-3 py-2 rounded-xl bg-black/40 border border-white/[0.06] flex items-center justify-between text-[11.5px] tabular-nums">
-                          <span className="text-zinc-400">累計保單內扣費用（保費費＋COI＋月費）</span>
-                          <span className="text-amber-300 font-semibold">{Store.formatMoney(m.cumulativeCharges, focusedInv.currency)}</span>
+                        <div className="px-3 py-2 rounded-xl bg-black/40 border border-white/[0.06] flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                          <span className="text-zinc-400 truncate">累計內扣費用（保費費＋COI＋月費）</span>
+                          <span className="text-amber-300 font-semibold whitespace-nowrap shrink-0">{Store.formatMoney(m.cumulativeCharges, focusedInv.currency)}</span>
                         </div>
                       )}
 
@@ -3711,6 +3882,149 @@
               )}
             </div>
           )}
+        </BottomSheet>
+
+        {/* ================= SHEET 9: CLOSE / STOP / MATURE INSURANCE POLICY ================= */}
+        <BottomSheet
+          open={polCloseOpen && Boolean(focusedInv)}
+          title={focusedInv ? `完結 / 停止保單 · ${focusedInv.name}` : '完結保單'}
+          subtitle="結算退回金額並自動停用預約提醒，完整保留歷史紀錄"
+          onClose={() => setPolCloseOpen(false)}
+          footer={
+            <button
+              type="button"
+              onClick={handleConfirmPolicyClose}
+              className="w-full py-3.5 rounded-2xl bg-amber-400 text-black text-[15px] font-bold active:scale-[0.99] transition"
+            >
+              確認完結此保單
+            </button>
+          }
+        >
+          {focusedInv && (() => {
+            const m = Store.getInvestmentMetrics(focusedInv, state);
+            const cur = focusedInv.currency;
+            const fpdaAdd = polCloseDraft.includeFpda ? m.fpdaBalance : 0;
+            const totalOut = Store.round2(Number(polCloseDraft.payoutAmount || 0) + fpdaAdd);
+            const lifetimeNet = Store.round2((Number(polCloseDraft.payoutAmount || 0) - m.principal) + m.cumulativeDividends);
+
+            return (
+              <div className="space-y-4">
+                <SegmentedControl
+                  value={polCloseDraft.mode}
+                  onChange={(v) => {
+                    const nextPayout = v === 'SURRENDER' ? m.surrenderValue : v === 'STOPPED' ? 0 : m.accountValue;
+                    setPolCloseDraft((p) => Object.assign({}, p, { mode: v, payoutAmount: nextPayout }));
+                  }}
+                  options={[
+                    { value: 'MATURED', label: '滿期結清' },
+                    { value: 'SURRENDER', label: '退保提現' },
+                    { value: 'STOPPED', label: '停保結案' }
+                  ]}
+                />
+
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1.5">
+                    保單實際取回金額 ({cur})
+                  </label>
+                  <NumericInput
+                    size="lg"
+                    value={polCloseDraft.payoutAmount}
+                    currency={cur}
+                    label={`輸入實際取回金額 (${cur})`}
+                    onChange={(val) => setPolCloseDraft((p) => Object.assign({}, p, { payoutAmount: val }))}
+                    className="!text-emerald-400"
+                  />
+                  <div className="text-[11px] text-zinc-400 mt-1 tabular-nums">
+                    帳面參考 {Store.formatMoney(m.accountValue, cur)} · 退保參考 {Store.formatMoney(m.surrenderValue, cur)}
+                  </div>
+                </div>
+
+                {m.fpdaBalance > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPolCloseDraft((p) => Object.assign({}, p, { includeFpda: !p.includeFpda }))}
+                    className="w-full px-3.5 py-3 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-2 text-left"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-white">一併提領剩餘 FPDA 儲備金</div>
+                      <div className="text-[11px] text-zinc-400 tabular-nums">
+                        現有結餘 {Store.formatMoney(m.fpdaBalance, cur)}（清零但保留歷史總派息）
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                      polCloseDraft.includeFpda ? 'bg-emerald-400 text-black' : 'bg-white/10 text-zinc-400'
+                    }`}>
+                      {polCloseDraft.includeFpda ? '同步提領' : '略過'}
+                    </span>
+                  </button>
+                )}
+
+                <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08] space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setPolCloseDraft((p) => Object.assign({}, p, { creditToBank: !p.creditToBank }))}
+                    className="w-full flex items-center justify-between text-left"
+                  >
+                    <span className="text-[13px] font-semibold text-white">將取回總額退入銀行活期</span>
+                    <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                      polCloseDraft.creditToBank ? 'bg-emerald-400 text-black' : 'bg-white/10 text-zinc-400'
+                    }`}>
+                      {polCloseDraft.creditToBank ? '同步入帳' : '僅結案'}
+                    </span>
+                  </button>
+                  {polCloseDraft.creditToBank && (
+                    <select
+                      value={polCloseDraft.bankKey}
+                      onChange={(e) => setPolCloseDraft((p) => Object.assign({}, p, { bankKey: e.target.value }))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                    >
+                      {bankOptions.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
+                    </select>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPolCloseDraft((p) => Object.assign({}, p, { disableLinkedRules: !p.disableLinkedRules }))}
+                  className="w-full px-3.5 py-3 rounded-2xl bg-black/45 border border-white/[0.08] flex items-center justify-between gap-2 text-left"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-white">自動停用關聯預約提醒</div>
+                    <div className="text-[11px] text-zinc-400">停止「明細 ➔ 預約」內與此保單綁定的供款項目</div>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                    polCloseDraft.disableLinkedRules ? 'bg-sky-400 text-black' : 'bg-white/10 text-zinc-400'
+                  }`}>
+                    {polCloseDraft.disableLinkedRules ? '自動停用' : '維持原狀'}
+                  </span>
+                </button>
+
+                <div className="p-3 rounded-2xl bg-black/45 border border-white/[0.08] space-y-1.5 text-[12px] tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="text-zinc-400">本次總取回（含 FPDA）</span>
+                    <span className="font-bold text-white">{Store.formatMoney(totalOut, cur)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-zinc-400">全期累計總淨盈虧（含歷史派息）</span>
+                    <span className={`font-bold ${lifetimeNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {Store.formatMoney(lifetimeNet, cur, { showPlus: true })}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[12px] text-zinc-400 block mb-1">完結備註（選填）</label>
+                  <input
+                    type="text"
+                    placeholder="例如：6年供滿結清、提前退保"
+                    value={polCloseDraft.note}
+                    onChange={(e) => setPolCloseDraft((p) => Object.assign({}, p, { note: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/[0.12] text-[13.5px] text-white outline-none"
+                  />
+                </div>
+              </div>
+            );
+          })()}
         </BottomSheet>
       </div>
     );

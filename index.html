@@ -7,11 +7,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Wealth" />
   <meta name="theme-color" content="#F2F4F8" />
-  <!-- Wealth PWA Stage 6 r2 -->
+  <meta name="color-scheme" content="light" />
+  <!-- Wealth PWA Stage 6 r3 -->
   <title>Wealth · 個人財務管理</title>
-  <link rel="manifest" href="./manifest.json?v=2.2-stage6-r2" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2.2-stage6-r2" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=2.2-stage6-r2" />
+  <link rel="manifest" href="./manifest.json?v=2.2-stage6-r3" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2.2-stage6-r3" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=2.2-stage6-r3" />
   <script>
     (function initThemeEarly() {
       var mode = 'light';
@@ -34,6 +35,8 @@
       if (metaTheme) metaTheme.setAttribute('content', mode === 'dark' ? '#000000' : '#F2F4F8');
       var metaBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
       if (metaBar) metaBar.setAttribute('content', mode === 'dark' ? 'black-translucent' : 'default');
+      var metaCS = document.querySelector('meta[name="color-scheme"]');
+      if (metaCS) metaCS.setAttribute('content', mode === 'dark' ? 'dark' : 'light');
       var fScale = 'large';
       try {
         var savedScale = localStorage.getItem('wealth_font_scale_v1');
@@ -149,9 +152,9 @@
       padding: 0;
       width: 100%;
       height: var(--app-height, 100dvh);
-      background-color: #000000;
-      color: #F5F5F7;
-      color-scheme: dark;
+      background-color: #F2F4F8;
+      color: #111827;
+      color-scheme: light;
       overflow: hidden;
       overscroll-behavior: none;
       -webkit-tap-highlight-color: transparent;
@@ -164,7 +167,14 @@
       width: 100%;
       height: var(--app-height, 100dvh);
       overflow: hidden;
+      background-color: #F2F4F8;
+    }
+    html[data-theme="dark"],
+    html[data-theme="dark"] body,
+    html[data-theme="dark"] #root {
       background-color: #000000;
+      color: #F5F5F7;
+      color-scheme: dark;
     }
     input, textarea, select {
       -webkit-user-select: text;
@@ -484,22 +494,22 @@
   <script crossorigin src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 
   <!-- Core Store & Cloud Engine (Plain JS, Zero Babel Overhead) -->
-  <script src="./js/store.js?v=2.2-stage6-r2"></script>
-  <script src="./js/cloud.js?v=2.2-stage6-r2"></script>
+  <script src="./js/store.js?v=2.2-stage6-r3"></script>
+  <script src="./js/cloud.js?v=2.2-stage6-r3"></script>
 
   <!-- UI Primitives & Feature Modules -->
-  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.2-stage6-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.2-stage6-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.2-stage6-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.2-stage6-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.2-stage6-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.2-stage6-r2"></script>
-  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.2-stage6-r2"></script>
+  <script type="text/babel" data-presets="react" src="./js/ui.js?v=2.2-stage6-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod1_wallet.js?v=2.2-stage6-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod2_cards.js?v=2.2-stage6-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod3_ledger.js?v=2.2-stage6-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod4_wealth.js?v=2.2-stage6-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/mod5_reports.js?v=2.2-stage6-r3"></script>
+  <script type="text/babel" data-presets="react" src="./js/app.js?v=2.2-stage6-r3"></script>
 
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js?v=2.2-stage6-r2').catch(function() {});
+        navigator.serviceWorker.register('./sw.js?v=2.2-stage6-r3').catch(function() {});
       });
     }
   </script>

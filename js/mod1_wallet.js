@@ -1,4 +1,4 @@
-// mod1_wallet.js · Stage 5 r5
+// mod1_wallet.js · Stage 6 r3
 (function () {
   'use strict';
 
@@ -587,8 +587,17 @@
             ) : (
               <div className="relative pt-1">
                 {state.accounts.map((acc, idx) => {
-                  const primaryBal = acc.balances[0] || { currency: state.meta.baseCurrency, amount: 0 };
-                  const extraBals = acc.balances.slice(1);
+                  const rawBals = Array.isArray(acc.balances) && acc.balances.length
+                    ? acc.balances
+                    : [{ id: '__empty__', currency: state.meta.baseCurrency, amount: 0 }];
+                  // Smart Primary Balance: if balances[0] is 0, promote the highest non-zero currency so funded accounts never look empty!
+                  const nonZeroBals = rawBals
+                    .filter((b) => Math.abs(Number(b.amount || 0)) > 0.005)
+                    .sort((a, b) => Math.abs(Store.convertToBase(b.amount, b.currency, state)) - Math.abs(Store.convertToBase(a.amount, a.currency, state)));
+                  const primaryBal = Math.abs(Number(rawBals[0].amount || 0)) > 0.005
+                    ? rawBals[0]
+                    : (nonZeroBals[0] || rawBals[0]);
+                  const extraBals = rawBals.filter((b) => b.id !== primaryBal.id && Math.abs(Number(b.amount || 0)) > 0.005);
                   const theme = getThemeObj(acc.theme);
                   const typeMeta = getTypeMeta(acc.type);
                   const pool = getPoolObj(primaryBal.poolId);
@@ -604,6 +613,8 @@
                       onClick={() => {
                         if (ov.hasOverflow && ov.primaryOverflow) {
                           setSelectedBalMap((prev) => Object.assign({}, prev, { [acc.id]: ov.primaryOverflow.balanceId }));
+                        } else if (primaryBal && primaryBal.id && primaryBal.id !== '__empty__') {
+                          setSelectedBalMap((prev) => Object.assign({}, prev, { [acc.id]: primaryBal.id }));
                         }
                         setFocusedAccId(acc.id);
                         setFlipped(false);
@@ -1380,7 +1391,10 @@
                   <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1" data-no-swipe="true">
                     {state.accounts.filter((a) => a.id !== focusedAcc.id).map((a) => {
                       const th = getThemeObj(a.theme);
-                      const b0 = a.balances[0];
+                      const nz = (a.balances || []).filter((b) => Math.abs(Number(b.amount || 0)) > 0.005);
+                      const b0 = (a.balances[0] && Math.abs(Number(a.balances[0].amount || 0)) > 0.005)
+                        ? a.balances[0]
+                        : (nz[0] || a.balances[0]);
                       const aOv = Store.getAccountOverflowInfo(a, state);
                       return (
                         <button
@@ -1389,6 +1403,8 @@
                           onClick={() => {
                             if (aOv.hasOverflow && aOv.primaryOverflow) {
                               setSelectedBalMap((prev) => Object.assign({}, prev, { [a.id]: aOv.primaryOverflow.balanceId }));
+                            } else if (b0 && b0.id) {
+                              setSelectedBalMap((prev) => Object.assign({}, prev, { [a.id]: b0.id }));
                             }
                             setFocusedAccId(a.id);
                             setFlipped(false);
