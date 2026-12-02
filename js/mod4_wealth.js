@@ -1,4 +1,4 @@
-// mod4_wealth.js · Stage 6 r6
+// mod4_wealth.js · Stage 6 r7
 (function () {
   'use strict';
 
@@ -43,7 +43,7 @@
   ]
 }`;
 
-  const UNIFIED_AI_PROMPT = `請分析我上傳的金融結單 PDF，自動判斷屬於「券商／銀行股票結單」或「保險保單結單」，並嚴格按以下最新 JSON 格式（Stage 6 r6）只輸出純 JSON（數值一律為純數字、不加千分位逗號）：
+  const UNIFIED_AI_PROMPT = `請分析我上傳的金融結單 PDF，自動判斷屬於「券商／銀行股票結單」或「保險保單結單」，並嚴格按以下最新 JSON 格式（Stage 6 r7）只輸出純 JSON（數值一律為純數字、不加千分位逗號）：
 
 【情況 A：券商／銀行股票結單（IBKR、大豐銀行證券、富途等）】
 {

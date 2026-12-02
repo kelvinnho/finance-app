@@ -1,8 +1,8 @@
-// mod5_reports.js · Stage 6 r6 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 6 r7 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
-  const { useState, useMemo, useCallback, useRef } = React;
+  const { useState, useMemo, useCallback, useRef, useEffect } = React;
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -483,7 +483,7 @@
   }
 
   // ---- Main Mobile-First Reports View (Module 5 · Stage 4 r3) ----
-  function ReportsView({ state }) {
+  function ReportsView({ state, reportTab: controlledTab, onReportTabChange }) {
     const { Icon, SegmentedControl, BottomSheet, useHorizontalSwipe } = window.WealthUI;
     const Store = window.WealthStore;
     const baseCur = state.meta.baseCurrency;
@@ -492,8 +492,17 @@
     const todayStr = Store.todayISO();
     const bodyScrollRef = useRef(null);
 
-    // Top 3 Main Tabs
-    const [reportTab, setReportTab] = useState('CASHFLOW'); // CASHFLOW | NETWORTH | INVEST
+    // Top 3 Main Tabs (Supports external control from bottom nav multi-tap & long-press)
+    const [internalReportTab, setInternalReportTab] = useState('CASHFLOW');
+    const reportTab = controlledTab || internalReportTab;
+    const setReportTab = useCallback((next) => {
+      setInternalReportTab(next);
+      if (onReportTabChange) onReportTabChange(next);
+    }, [onReportTabChange]);
+
+    useEffect(() => {
+      if (bodyScrollRef.current) bodyScrollRef.current.scrollTop = 0;
+    }, [reportTab]);
 
     // Dedicated Sub-Views (Swipeable!)
     const [cfSubView, setCfSubView] = useState('CATEGORY'); // CATEGORY | TREND | COMPARE | POOLS

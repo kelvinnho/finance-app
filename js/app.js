@@ -1606,6 +1606,37 @@
             </div>
           </div>
 
+          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[14px] font-medium text-white">保單估值口徑</div>
+              <div className="text-[11px] text-zinc-500">決定保單計入總淨資產之基準</div>
+            </div>
+            <div data-segmented="true" className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
+              {[
+                { v: 'ACCOUNT', l: '帳面值' },
+                { v: 'SURRENDER', l: '退保值' }
+              ].map((opt) => {
+                const active = (state.meta.policyValuationMode || 'ACCOUNT') === opt.v;
+                return (
+                  <button
+                    key={opt.v}
+                    type="button"
+                    data-seg-active={active ? 'true' : undefined}
+                    onClick={() => {
+                      Store.setPolicyValuationMode(opt.v);
+                      showToast(opt.v === 'SURRENDER' ? '保單改以退保參考值計入淨資產' : '保單改以帳面價值計入淨資產');
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[12px] font-semibold transition whitespace-nowrap ${
+                      active ? 'bg-[#26262C] text-white shadow-sm' : 'text-zinc-400'
+                    }`}
+                  >
+                    {opt.l}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="px-4 py-3.5 flex items-center justify-between">
             <div>
               <div className="text-[14px] font-medium text-white">主計價幣種</div>
@@ -1776,6 +1807,7 @@
     const state = useWealthStore();
     const [activeTab, setActiveTab] = useState('LEDGER');
     const [assetSubTab, setAssetSubTab] = useState('WALLET');
+    const [reportSubTab, setReportSubTab] = useState('CASHFLOW');
     const [isAssetDetailFocused, setIsAssetDetailFocused] = useState(false);
     const [assetResetKey, setAssetResetKey] = useState(0);
     const [toastMsg, setToastMsg] = useState('');
@@ -1799,6 +1831,7 @@
     }, []);
 
     const ASSET_ORDER = ['WALLET', 'CARDS', 'WEALTH'];
+    const REPORT_ORDER = ['CASHFLOW', 'NETWORTH', 'INVEST'];
 
     useEffect(() => {
       if (window.WealthCloud && window.WealthCloud.initAutoSync) {
@@ -1868,6 +1901,11 @@
         setAssetSubTab(key);
         return;
       }
+      if (key === 'REP_CASHFLOW' || key === 'REP_NETWORTH' || key === 'REP_INVEST') {
+        setActiveTab('REPORTS');
+        setReportSubTab(key.replace('REP_', ''));
+        return;
+      }
       if (key === 'EXPENSE' || key === 'INCOME' || key === 'TRANSFER' || key === 'RECEIVABLE' || key === 'PAYABLE') {
         setEditorState({ open: true, initialType: key, editingTx: null, prefillToCardId: null });
       }
@@ -1904,6 +1942,25 @@
       onLongPress: (anchorX) => {
         setHighlightedQuickKey(null);
         setQuickMenu({ type: 'ADD', anchorX });
+      },
+      onDragOverKey: (k) => setHighlightedQuickKey(k),
+      onDragRelease: (k) => handleQuickSelect(k)
+    });
+
+    const reportsBtnPress = useLongPress({
+      onShortTap: () => {
+        if (activeTab === 'REPORTS') {
+          setReportSubTab((cur) => {
+            const idx = REPORT_ORDER.indexOf(cur);
+            return REPORT_ORDER[(idx + 1) % REPORT_ORDER.length];
+          });
+        } else {
+          setActiveTab('REPORTS');
+        }
+      },
+      onLongPress: (anchorX) => {
+        setHighlightedQuickKey(null);
+        setQuickMenu({ type: 'REPORTS', anchorX });
       },
       onDragOverKey: (k) => setHighlightedQuickKey(k),
       onDragRelease: (k) => handleQuickSelect(k)
@@ -2026,7 +2083,11 @@
 
           {activeTab === 'REPORTS' && (
             <div className="flex-1 min-h-0 flex flex-col pt-0.5">
-              <ReportsView state={state} />
+              <ReportsView
+                state={state}
+                reportTab={reportSubTab}
+                onReportTabChange={setReportSubTab}
+              />
             </div>
           )}
           {activeTab === 'SETTINGS' && <SettingsView state={state} showToast={showToast} />}
@@ -2069,7 +2130,7 @@
 
             <button
               type="button"
-              onClick={() => setActiveTab('REPORTS')}
+              {...reportsBtnPress}
               className={`flex flex-col items-center justify-center gap-1 py-1 transition ${
                 activeTab === 'REPORTS' ? 'text-white' : 'text-zinc-500'
               }`}
@@ -2102,6 +2163,20 @@
             { key: 'WALLET', label: '銀包卡包', icon: 'wallet', colorClass: 'text-emerald-400' },
             { key: 'CARDS', label: '信用卡', icon: 'card', colorClass: 'text-sky-400' },
             { key: 'WEALTH', label: '定存與投資', icon: 'trend', colorClass: 'text-amber-400' }
+          ]}
+        />
+
+        <QuickPopoverMenu
+          open={Boolean(quickMenu && quickMenu.type === 'REPORTS')}
+          title="快速切換報表類別"
+          anchorX={quickMenu ? quickMenu.anchorX : null}
+          highlightedKey={highlightedQuickKey}
+          onSelect={handleQuickSelect}
+          onClose={() => { setQuickMenu(null); setHighlightedQuickKey(null); }}
+          items={[
+            { key: 'REP_CASHFLOW', label: '收支分析', icon: 'pie', colorClass: 'text-emerald-400' },
+            { key: 'REP_NETWORTH', label: '資產負債', icon: 'wallet', colorClass: 'text-sky-400' },
+            { key: 'REP_INVEST', label: '投資業績', icon: 'trend', colorClass: 'text-amber-400' }
           ]}
         />
 

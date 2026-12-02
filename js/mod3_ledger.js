@@ -95,7 +95,7 @@
 
   // ---- Zero-Scroll Balanced Compact Transaction Editor (iPhone 14 Proportioned, Full 4x5 Calc, Portal z-[60]) ----
   function TransactionEditorSheet({ open, initialType, editingTx, prefillToCardId, state, onClose, showToast }) {
-    const { Icon, BottomSheet, useKeypad, useConfirm, evalCalcExpr, hasCalcOp, canClearEntry, applyCalcKey } = window.WealthUI;
+    const { Icon, BottomSheet, useKeypad, useConfirm, useHorizontalSwipe, evalCalcExpr, hasCalcOp, canClearEntry, applyCalcKey } = window.WealthUI;
     const { openKeypad } = useKeypad();
     const { confirmDeductions } = useConfirm();
     const Store = window.WealthStore;
@@ -159,7 +159,12 @@
         setExpr(String(editingTx.amount || 0));
         setCurrency(editingTx.currency || state.meta.baseCurrency);
         setSettledAmount(editingTx.settledAmount != null ? editingTx.settledAmount : (editingTx.amount || 0));
-        setTitle(editingTx.title || '');
+        const isAutoSubTitle = (nextType === 'EXPENSE' || nextType === 'INCOME') &&
+          editingTx.title && (
+            editingTx.title === editingTx.subCategoryName ||
+            (!editingTx.subCategoryName && state.categories.some((c) => c.id === editingTx.categoryId && c.name === editingTx.title))
+          );
+        setTitle(isAutoSubTitle ? '' : (editingTx.title || ''));
         setCategoryId(editingTx.categoryId || '');
         setSubCategoryId(editingTx.subCategoryId || '');
 
@@ -339,11 +344,29 @@
       selectedPoolObj.settlementAccountId !== fromOpt.accountId
     );
 
+    const handleTypeSwitchRef = useRef(null);
+    const editorSwipeHandlers = useHorizontalSwipe(
+      useCallback(() => {
+        const idx = TX_TYPES.findIndex((t) => t.value === txType);
+        if (idx >= 0 && idx < TX_TYPES.length - 1 && handleTypeSwitchRef.current) {
+          handleTypeSwitchRef.current(TX_TYPES[idx + 1].value);
+        }
+      }, [txType]),
+      useCallback(() => {
+        const idx = TX_TYPES.findIndex((t) => t.value === txType);
+        if (idx > 0 && handleTypeSwitchRef.current) {
+          handleTypeSwitchRef.current(TX_TYPES[idx - 1].value);
+        }
+      }, [txType])
+    );
+
     if (!open) return null;
 
     const handleTypeSwitch = (nextType) => {
+      if (nextType === txType) return;
       setTxType(nextType);
       setManualSettled(false);
+      if (!editingTx) setTitle('');
 
       const nextAllowsCard = nextType === 'EXPENSE' || nextType === 'RECEIVABLE';
       if (!nextAllowsCard && fromKey.startsWith('CARD::')) {
@@ -380,6 +403,7 @@
         if (nextType === 'PAYABLE' && (panel === 'CATEGORY' || panel === 'POOL' || panel === 'BILLING')) setPanel('KEYPAD');
       }
     };
+    handleTypeSwitchRef.current = handleTypeSwitch;
 
     const handleSelectCategory = (cat) => {
       setCategoryId(cat.id);
@@ -394,7 +418,6 @@
 
     const handleSelectSubcategory = (sub) => {
       setSubCategoryId(sub.id);
-      setTitle(sub.name);
       if (showPoolForType) {
         const effPool = Store.resolveEffectivePoolId(selectedCat ? selectedCat.id : categoryId, sub.id, state);
         setPoolId(effPool);
@@ -619,8 +642,11 @@
           </div>
         </div>
 
-        {/* Balanced Middle Section: Spacious Upper Grid + Docked Amount Bar */}
-        <div className="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto px-3.5 pt-3.5 pb-3 max-w-[480px] w-full mx-auto">
+        {/* Balanced Middle Section: Spacious Upper Grid + Docked Amount Bar (Swipeable Across TX_TYPES!) */}
+        <div
+          {...editorSwipeHandlers}
+          className="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto px-3.5 pt-3.5 pb-3 max-w-[480px] w-full mx-auto"
+        >
           <div className="space-y-2.5">
             {txType === 'TRANSFER' ? (
               /* === TRANSFER Dedicated Dual-Card Flow Layout === */
@@ -702,8 +728,8 @@
                     onClick={() => togglePanel('NOTE')}
                     className={`h-[54px] px-3.5 flex items-center justify-between gap-2 text-left transition ${panel === 'NOTE' ? activeCellClass : ''}`}
                   >
-                    <span className={`text-[14px] truncate ${note || title ? 'text-white font-medium' : 'text-zinc-500'}`}>
-                      {note || title || '轉帳備註'}
+                    <span className={`text-[14px] truncate ${note ? 'text-white font-medium' : 'text-zinc-500'}`}>
+                      {note || '轉帳備註'}
                     </span>
                     <span className="text-[11px] text-zinc-500 shrink-0">▾</span>
                   </button>
@@ -1000,6 +1026,7 @@
               >
                 <div
                   ref={exprScrollRef}
+                  data-no-swipe="true"
                   className="w-full overflow-x-auto no-scrollbar text-right"
                 >
                   <span
@@ -1078,7 +1105,7 @@
             </div>
           )}
 
-          {/* PANEL 2: Horizontal-Scroll Category Picker (Major Cats Max 2 Rows + Sub-Cats Horizontal Scroll, Height-Matched 316px) */}
+          {/* PANEL 2: Horizontal-Scroll Category Picker (Major Cats Max 2 Rows + Sub-Cats Max 2 Rows, Zero Vertical Clip, Height-Matched 316px) */}
           {panel === 'CATEGORY' && (() => {
             const catSplitIdx = filteredCats.length > 3 ? Math.ceil(filteredCats.length / 2) : filteredCats.length;
             const catRows = filteredCats.length > 3
@@ -1086,7 +1113,7 @@
               : [filteredCats];
 
             const subEntries = activeSubs.concat([{ id: '__add_sub__', __isAdd: true }]);
-            const subRowCount = subEntries.length <= 6 ? 2 : 3;
+            const subRowCount = subEntries.length <= 3 ? 1 : 2;
             const subPerRow = Math.ceil(subEntries.length / subRowCount);
             const subRows = [];
             for (let r = 0; r < subRowCount; r++) {
@@ -1109,8 +1136,8 @@
 
                 {/* Top: Major Categories (Horizontal Scroll, Max 2 Rows) */}
                 <div className="shrink-0 border-b border-white/[0.06] px-2.5 py-2">
-                  <div className="overflow-x-auto overscroll-x-contain no-scrollbar">
-                    <div className="inline-flex flex-col gap-1.5 min-w-full">
+                  <div data-no-swipe="true" className="overflow-x-auto overscroll-x-contain no-scrollbar">
+                    <div className="inline-flex flex-col gap-1.5 min-w-full pr-1">
                       {catRows.map((row, rIdx) => (
                         <div key={`cat_r_${rIdx}`} className="flex items-center gap-1.5">
                           {row.map((cat) => {
@@ -1139,8 +1166,8 @@
                   </div>
                 </div>
 
-                {/* Bottom: Sub-Categories (Horizontal Scroll, 2 or 3 Clean Rows) */}
-                <div className="flex-1 min-h-0 flex flex-col px-2.5 pt-2 pb-2.5">
+                {/* Bottom: Sub-Categories (Horizontal Scroll, Strictly Max 2 Rows -> Zero Vertical Overflow!) */}
+                <div className="flex-1 min-h-0 flex flex-col px-2.5 pt-2 pb-2">
                   <div className="shrink-0 px-1 pb-1.5 flex items-center justify-between text-[11px] text-zinc-400">
                     <span className="font-medium truncate">
                       {selectedCat ? `${selectedCat.name} · 小類別` : '小類別'}
@@ -1148,8 +1175,8 @@
                     <span className="text-zinc-500 shrink-0">{activeSubs.length} 項</span>
                   </div>
 
-                  <div className="flex-1 min-h-0 overflow-x-auto overscroll-x-contain no-scrollbar flex items-center">
-                    <div className="inline-flex flex-col gap-2 min-w-full">
+                  <div data-no-swipe="true" className="flex-1 min-h-0 overflow-x-auto overscroll-x-contain no-scrollbar flex items-center">
+                    <div className="inline-flex flex-col gap-2 min-w-full pr-1">
                       {subRows.map((row, rIdx) => (
                         <div key={`sub_r_${rIdx}`} className="flex items-center gap-2">
                           {row.map((item) => {
@@ -1163,7 +1190,7 @@
                                     setQuickSubPool('');
                                     setQuickSubOpen(true);
                                   }}
-                                  className={`${subRowCount === 2 ? 'h-[50px]' : 'h-[40px]'} px-3.5 min-w-[96px] rounded-xl text-[12.5px] text-zinc-400 border border-dashed border-white/20 active:bg-white/10 flex items-center justify-center shrink-0 whitespace-nowrap`}
+                                  className="h-[46px] px-3.5 min-w-[100px] rounded-xl text-[12.5px] text-zinc-400 border border-dashed border-white/20 active:bg-white/10 flex items-center justify-center shrink-0 whitespace-nowrap"
                                 >
                                   + 自訂小類
                                 </button>
@@ -1178,7 +1205,7 @@
                                 key={item.id}
                                 type="button"
                                 onClick={() => handleSelectSubcategory(item)}
-                                className={`${subRowCount === 2 ? 'h-[50px]' : 'h-[40px]'} px-3.5 min-w-[96px] rounded-xl text-[13.5px] font-medium border flex items-center justify-between gap-2 text-left transition shrink-0 whitespace-nowrap ${
+                                className={`h-[46px] px-3.5 min-w-[100px] rounded-xl text-[13.5px] font-medium border flex items-center justify-between gap-2 text-left transition shrink-0 whitespace-nowrap ${
                                   sel
                                     ? 'bg-emerald-400 text-black border-emerald-300 font-semibold shadow-sm'
                                     : 'bg-black/45 text-zinc-200 border-white/[0.08] active:bg-white/15'
@@ -1653,7 +1680,6 @@
                 });
                 if (created) {
                   setSubCategoryId(created.id);
-                  setTitle(created.name);
                   if (showPoolForType) {
                     const eff = Store.resolveEffectivePoolId(selectedCat.id, created.id, Store.getState());
                     setPoolId(eff);
