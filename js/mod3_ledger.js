@@ -140,6 +140,9 @@
     const [accountTab, setAccountTab] = useState('CARD');
     const [transferSlot, setTransferSlot] = useState('FROM');
 
+    // Ref for horizontally scrollable amount display (always shows rightmost typed digits)
+    const exprScrollRef = useRef(null);
+
     // Quick add sub-category mini-sheet
     const [quickSubOpen, setQuickSubOpen] = useState(false);
     const [quickSubName, setQuickSubName] = useState('');
@@ -291,7 +294,12 @@
 
     const numericAmount = useMemo(() => Math.max(0, evalCalcExpr(expr)), [expr, evalCalcExpr]);
     const hasOperator = hasCalcOp(expr);
-    const showClearEntry = canClearEntry(expr);
+
+    useEffect(() => {
+      if (exprScrollRef.current) {
+        exprScrollRef.current.scrollLeft = exprScrollRef.current.scrollWidth;
+      }
+    }, [expr]);
 
     const targetSettlementCurrency = txType === 'TRANSFER'
       ? (toOpt ? toOpt.currency : currency)
@@ -553,11 +561,11 @@
       : (isCardSelected ? '信用卡' : '付款帳戶');
 
     const keypadKeys = [
-      [showClearEntry ? 'C' : 'AC', 'BACK', '%', '÷'],
-      ['7', '8', '9', '×'],
-      ['4', '5', '6', '-'],
-      ['1', '2', '3', '+'],
-      ['00', '0', '.', hasOperator ? '=' : 'OK']
+      ['÷', '×', '-', '+'],
+      ['7', '8', '9', 'AC'],
+      ['4', '5', '6', 'BACK'],
+      ['1', '2', '3', '='],
+      ['00', '0', '.', 'OK']
     ];
 
     const sym = Store.getCurrencySymbol(currency);
@@ -954,20 +962,20 @@
             )}
           </div>
 
-          {/* Docked Unified Amount & Account Strip (Spacious Amount Field — Zero Truncation) */}
-          <div className="pt-2.5">
-            <div className="h-[64px] rounded-2xl bg-[#16161B] border border-white/[0.12] flex items-stretch overflow-hidden shadow-lg">
+          {/* Docked Unified Amount & Account Strip (Extra-Wide Zero-Truncation Input Display) */}
+          <div className="pt-2">
+            <div className="h-[62px] rounded-2xl bg-[#16161B] border border-white/[0.12] flex items-stretch overflow-hidden shadow-lg">
               {txType !== 'TRANSFER' && (
                 <button
                   type="button"
                   onClick={() => openAccountPanel()}
-                  className="w-[104px] px-2.5 flex flex-col justify-center text-left border-r border-white/[0.1] active:opacity-80 transition shrink-0"
+                  className="w-[90px] px-2 flex flex-col justify-center text-left border-r border-white/[0.1] active:opacity-80 transition shrink-0"
                   data-card-surface="dark"
                   style={{ background: fromOpt ? fromOpt.bg : '#1E1F24' }}
                 >
                   <span className="text-[9.5px] text-white/75 leading-none truncate">{accountRoleLabel}</span>
                   <div className="flex items-center gap-0.5 mt-1.5 min-w-0">
-                    <span className="text-[12.5px] font-bold text-white truncate">
+                    <span className="text-[12px] font-bold text-white truncate">
                       {fromOpt ? fromOpt.shortLabel : '選帳戶'}
                     </span>
                     <span className="text-[10px] text-white/75 shrink-0">▾</span>
@@ -982,47 +990,44 @@
                   panel === 'CURRENCY' ? 'bg-white/15' : 'active:bg-white/10'
                 }`}
               >
-                <span className="text-[12px] font-bold text-zinc-100 leading-none">{currency}</span>
+                <span className="text-[11.5px] font-bold text-zinc-100 leading-none">{currency}</span>
                 <span className="text-[9.5px] text-zinc-400 mt-1 leading-none">{sym}▾</span>
               </button>
 
-              <button
-                type="button"
+              <div
                 onClick={() => setPanel('KEYPAD')}
-                className="flex-1 px-2.5 flex flex-col items-end justify-center min-w-0 text-right overflow-hidden"
+                className="flex-1 min-w-0 px-3 flex flex-col items-end justify-center cursor-pointer"
               >
-                <div className={`font-bold tabular-nums tracking-tight leading-none whitespace-nowrap w-full text-right ${
-                  expr.length > 11 ? 'text-[16px]' : expr.length > 8 ? 'text-[19px]' : expr.length > 5 ? 'text-[22px]' : 'text-[25px]'
-                } ${
-                  (txType === 'INCOME' || txType === 'PAYABLE') ? 'text-emerald-400' : 'text-white'
-                }`}>
-                  {expr}
+                <div
+                  ref={exprScrollRef}
+                  className="w-full overflow-x-auto no-scrollbar text-right"
+                >
+                  <span
+                    className={`inline-block font-bold tabular-nums tracking-tight leading-none whitespace-nowrap ${
+                      expr.length > 17
+                        ? 'text-[15px]'
+                        : expr.length > 13
+                        ? 'text-[17px]'
+                        : expr.length > 10
+                        ? 'text-[20px]'
+                        : expr.length > 7
+                        ? 'text-[23px]'
+                        : 'text-[26px]'
+                    } ${
+                      (txType === 'INCOME' || txType === 'PAYABLE') ? 'text-emerald-400' : 'text-white'
+                    }`}
+                  >
+                    {expr}
+                  </span>
                 </div>
                 {hasOperator && (
-                  <div className="text-[11px] text-emerald-400 tabular-nums leading-none mt-1 whitespace-nowrap">
-                    = {sym} {numericAmount.toLocaleString('en-US')}
+                  <div className="w-full overflow-x-auto no-scrollbar text-right mt-1">
+                    <span className="inline-block text-[11.5px] text-emerald-400 font-semibold tabular-nums leading-none whitespace-nowrap">
+                      = {sym} {numericAmount.toLocaleString('en-US')}
+                    </span>
                   </div>
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasOperator) {
-                    handleKeyPress('=');
-                  } else {
-                    handleSave();
-                  }
-                }}
-                className={`w-[48px] shrink-0 flex items-center justify-center font-bold text-[20px] active:opacity-80 transition ${
-                  hasOperator
-                    ? 'bg-amber-400 text-black'
-                    : 'bg-emerald-400 text-black'
-                }`}
-                aria-label={hasOperator ? '計算結果' : '儲存'}
-              >
-                {hasOperator ? '=' : <Icon name="check" size={22} strokeWidth={2.6} />}
-              </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1032,14 +1037,15 @@
           className="shrink-0 flex flex-col bg-[#111114] border-t border-white/[0.08] max-w-[480px] w-full mx-auto"
           style={{ paddingBottom: 'max(14px, calc(env(safe-area-inset-bottom) + 4px))' }}
         >
-          {/* PANEL 1: Full 4x5 Compact Standard Calculator (AC/C, ⌫, %, ÷, ×, −, +, 00, =/入帳) */}
+          {/* PANEL 1: Ergonomic 4x5 Calculator (Tight Gaps, Larger Keys; Top: ÷ × − +, Right: + AC ⌫ = 入帳) */}
           {panel === 'KEYPAD' && (
-            <div className="p-2.5 grid grid-cols-4 gap-2">
+            <div className="p-1.5 grid grid-cols-4 gap-1.5">
               {keypadKeys.flat().map((k) => {
                 const isConfirm = k === 'OK';
-                const isOp = k === '+' || k === '-' || k === '×' || k === '÷' || k === '=';
-                const isClear = k === 'AC' || k === 'C';
-                const isFunc = k === 'BACK' || k === '%';
+                const isEquals = k === '=';
+                const isOp = k === '+' || k === '-' || k === '×' || k === '÷';
+                const isClear = k === 'AC';
+                const isBack = k === 'BACK';
                 return (
                   <button
                     key={k}
@@ -1051,109 +1057,156 @@
                         handleKeyPress(k);
                       }
                     }}
-                    className={`h-[48px] rounded-2xl font-semibold flex items-center justify-center transition active:scale-95 tabular-nums ${
+                    className={`h-[56px] rounded-xl font-semibold flex items-center justify-center transition active:scale-95 tabular-nums ${
                       isConfirm
-                        ? 'bg-white text-black font-bold text-[15px]'
+                        ? 'bg-white text-black font-bold text-[16px]'
+                        : isEquals
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/35 text-[22px] font-bold'
                         : isOp
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[20px]'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[22px]'
                         : isClear
-                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[15px] font-bold'
-                        : isFunc
-                        ? 'bg-[#2C2D38] text-sky-200 border border-sky-400/20 text-[16px]'
-                        : 'bg-[#1A1A1F] text-white border border-white/[0.06] text-[19px]'
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[16px] font-bold'
+                        : isBack
+                        ? 'bg-[#2C2D38] text-sky-200 border border-sky-400/20 text-[18px]'
+                        : 'bg-[#1A1A1F] text-white border border-white/[0.06] text-[21px]'
                     }`}
                   >
-                    {k === 'BACK' ? '⌫' : k === 'OK' ? (editingTx ? '儲存' : '入帳') : k === '-' ? '−' : k}
+                    {isBack ? '⌫' : isConfirm ? (editingTx ? '儲存' : '入帳') : k === '-' ? '−' : k}
                   </button>
                 );
               })}
             </div>
           )}
 
-          {/* PANEL 2: Split 2-Column Category -> Clean 2-Col Sub-Categories Grid (Height-Matched 292px) */}
-          {panel === 'CATEGORY' && (
-            <div className="h-[292px] flex flex-col">
-              <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
-                <span className="text-[11.5px] font-medium text-zinc-400">點選小類別即套用並返回鍵盤</span>
-                <button
-                  type="button"
-                  onClick={() => setPanel('KEYPAD')}
-                  className="text-[12px] font-semibold text-emerald-400"
-                >
-                  返回鍵盤
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 grid grid-cols-12 divide-x divide-white/[0.06]">
-                <div className="col-span-5 overflow-y-auto overscroll-contain p-2 space-y-1">
-                  {filteredCats.map((cat) => {
-                    const sel = selectedCat && cat.id === selectedCat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => handleSelectCategory(cat)}
-                        className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2 text-left transition ${
-                          sel ? 'bg-white text-black font-semibold shadow-sm' : 'text-zinc-300 active:bg-white/10'
-                        }`}
-                      >
-                        <span className="shrink-0" style={{ color: sel ? '#000000' : cat.color }}>
-                          <Icon name={cat.icon} size={15} />
-                        </span>
-                        <span className="text-[13px] truncate">{cat.name}</span>
-                      </button>
-                    );
-                  })}
+          {/* PANEL 2: Horizontal-Scroll Category Picker (Major Cats Max 2 Rows + Sub-Cats Horizontal Scroll, Height-Matched 316px) */}
+          {panel === 'CATEGORY' && (() => {
+            const catSplitIdx = filteredCats.length > 3 ? Math.ceil(filteredCats.length / 2) : filteredCats.length;
+            const catRows = filteredCats.length > 3
+              ? [filteredCats.slice(0, catSplitIdx), filteredCats.slice(catSplitIdx)]
+              : [filteredCats];
+
+            const subEntries = activeSubs.concat([{ id: '__add_sub__', __isAdd: true }]);
+            const subRowCount = subEntries.length <= 6 ? 2 : 3;
+            const subPerRow = Math.ceil(subEntries.length / subRowCount);
+            const subRows = [];
+            for (let r = 0; r < subRowCount; r++) {
+              const slice = subEntries.slice(r * subPerRow, (r + 1) * subPerRow);
+              if (slice.length > 0) subRows.push(slice);
+            }
+
+            return (
+              <div className="h-[316px] flex flex-col">
+                <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
+                  <span className="text-[11.5px] font-medium text-zinc-400">左右滑動選類別 · 點小類即套用</span>
+                  <button
+                    type="button"
+                    onClick={() => setPanel('KEYPAD')}
+                    className="text-[12px] font-semibold text-emerald-400"
+                  >
+                    返回鍵盤
+                  </button>
                 </div>
 
-                <div className="col-span-7 overflow-y-auto overscroll-contain p-2">
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {activeSubs.map((sub) => {
-                      const sel = sub.id === subCategoryId;
-                      const overridePool = showPoolForType && sub.defaultPoolId
-                        ? state.pools.find((p) => p.id === sub.defaultPoolId)
-                        : null;
-                      return (
-                        <button
-                          key={sub.id}
-                          type="button"
-                          onClick={() => handleSelectSubcategory(sub)}
-                          className={`px-2.5 py-2.5 rounded-xl text-[13px] font-medium border flex items-center justify-between gap-1 text-left transition min-w-0 ${
-                            sel
-                              ? 'bg-emerald-400 text-black border-emerald-300 font-semibold shadow-sm'
-                              : 'bg-black/45 text-zinc-200 border-white/[0.08] active:bg-white/15'
-                          }`}
-                        >
-                          <span className="truncate">{sub.name}</span>
-                          {overridePool && (
-                            <span
-                              className="w-1.5 h-1.5 rounded-full shrink-0"
-                              style={{ background: sel ? '#FFFFFF' : overridePool.color }}
-                              title={`獨立用途：${overridePool.name}`}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickSubName('');
-                        setQuickSubPool('');
-                        setQuickSubOpen(true);
-                      }}
-                      className="px-2.5 py-2.5 rounded-xl text-[12.5px] text-zinc-400 border border-dashed border-white/20 active:bg-white/10 text-center"
-                    >
-                      + 自訂小類
-                    </button>
+                {/* Top: Major Categories (Horizontal Scroll, Max 2 Rows) */}
+                <div className="shrink-0 border-b border-white/[0.06] px-2.5 py-2">
+                  <div className="overflow-x-auto overscroll-x-contain no-scrollbar">
+                    <div className="inline-flex flex-col gap-1.5 min-w-full">
+                      {catRows.map((row, rIdx) => (
+                        <div key={`cat_r_${rIdx}`} className="flex items-center gap-1.5">
+                          {row.map((cat) => {
+                            const sel = selectedCat && cat.id === selectedCat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => handleSelectCategory(cat)}
+                                className={`h-[40px] px-3 rounded-xl flex items-center gap-1.5 text-left transition shrink-0 whitespace-nowrap border ${
+                                  sel
+                                    ? 'bg-white text-black border-white font-semibold shadow-sm'
+                                    : 'bg-black/40 text-zinc-300 border-white/[0.07] active:bg-white/10'
+                                }`}
+                              >
+                                <span className="shrink-0" style={{ color: sel ? '#000000' : cat.color }}>
+                                  <Icon name={cat.icon} size={15} />
+                                </span>
+                                <span className="text-[13px]">{cat.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom: Sub-Categories (Horizontal Scroll, 2 or 3 Clean Rows) */}
+                <div className="flex-1 min-h-0 flex flex-col px-2.5 pt-2 pb-2.5">
+                  <div className="shrink-0 px-1 pb-1.5 flex items-center justify-between text-[11px] text-zinc-400">
+                    <span className="font-medium truncate">
+                      {selectedCat ? `${selectedCat.name} · 小類別` : '小類別'}
+                    </span>
+                    <span className="text-zinc-500 shrink-0">{activeSubs.length} 項</span>
+                  </div>
+
+                  <div className="flex-1 min-h-0 overflow-x-auto overscroll-x-contain no-scrollbar flex items-center">
+                    <div className="inline-flex flex-col gap-2 min-w-full">
+                      {subRows.map((row, rIdx) => (
+                        <div key={`sub_r_${rIdx}`} className="flex items-center gap-2">
+                          {row.map((item) => {
+                            if (item.__isAdd) {
+                              return (
+                                <button
+                                  key="__add_sub__"
+                                  type="button"
+                                  onClick={() => {
+                                    setQuickSubName('');
+                                    setQuickSubPool('');
+                                    setQuickSubOpen(true);
+                                  }}
+                                  className={`${subRowCount === 2 ? 'h-[50px]' : 'h-[40px]'} px-3.5 min-w-[96px] rounded-xl text-[12.5px] text-zinc-400 border border-dashed border-white/20 active:bg-white/10 flex items-center justify-center shrink-0 whitespace-nowrap`}
+                                >
+                                  + 自訂小類
+                                </button>
+                              );
+                            }
+                            const sel = item.id === subCategoryId;
+                            const overridePool = showPoolForType && item.defaultPoolId
+                              ? state.pools.find((p) => p.id === item.defaultPoolId)
+                              : null;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => handleSelectSubcategory(item)}
+                                className={`${subRowCount === 2 ? 'h-[50px]' : 'h-[40px]'} px-3.5 min-w-[96px] rounded-xl text-[13.5px] font-medium border flex items-center justify-between gap-2 text-left transition shrink-0 whitespace-nowrap ${
+                                  sel
+                                    ? 'bg-emerald-400 text-black border-emerald-300 font-semibold shadow-sm'
+                                    : 'bg-black/45 text-zinc-200 border-white/[0.08] active:bg-white/15'
+                                }`}
+                              >
+                                <span>{item.name}</span>
+                                {overridePool && (
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                                    style={{ background: sel ? '#FFFFFF' : overridePool.color }}
+                                    title={`獨立用途：${overridePool.name}`}
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* PANEL 3: Separated Multi-Card / Bank-EWallet Account Selector */}
           {panel === 'ACCOUNT' && (
-            <div className="h-[292px] flex flex-col">
+            <div className="h-[316px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between gap-2">
                 {txType === 'TRANSFER' ? (
                   <div className="p-0.5 rounded-xl bg-black/60 border border-white/[0.08] flex gap-0.5">
@@ -1283,7 +1336,7 @@
 
           {/* PANEL 4: Funding Pool Selector */}
           {panel === 'POOL' && showPoolForType && (
-            <div className="h-[292px] flex flex-col">
+            <div className="h-[316px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between gap-2">
                 <span className="text-[12.5px] font-medium text-zinc-400">選擇用途分類</span>
                 <div className="flex items-center gap-2.5">
@@ -1353,7 +1406,7 @@
 
           {/* PANEL 5: Credit Card Billing Bucket Selector */}
           {panel === 'BILLING' && isCardSelected && (
-            <div className="h-[292px] flex flex-col">
+            <div className="h-[316px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">
                   {selectedCardObj ? `${selectedCardObj.name} · 每月 ${selectedCardObj.statementDay || 15} 日截數` : '帳期歸分'}
@@ -1417,7 +1470,7 @@
 
           {/* PANEL 6: Currency Picker */}
           {panel === 'CURRENCY' && (
-            <div className="h-[292px] flex flex-col">
+            <div className="h-[316px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">選擇交易幣種</span>
                 <button type="button" onClick={() => setPanel('KEYPAD')} className="text-[12.5px] font-semibold text-emerald-400">
@@ -1453,7 +1506,7 @@
 
           {/* PANEL 7: Date & Time Quick Picker */}
           {panel === 'DATETIME' && (
-            <div className="h-[292px] flex flex-col">
+            <div className="h-[316px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">交易日期與時間</span>
                 <button type="button" onClick={() => setPanel('KEYPAD')} className="text-[12.5px] font-semibold text-emerald-400">
@@ -1529,7 +1582,7 @@
 
           {/* PANEL 8: Note / Custom Title / Counterparty */}
           {panel === 'NOTE' && (
-            <div className="h-[292px] flex flex-col">
+            <div className="h-[316px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">
                   {txType === 'RECEIVABLE' || txType === 'PAYABLE' ? '對象與備註' : '備註與自訂標題'}

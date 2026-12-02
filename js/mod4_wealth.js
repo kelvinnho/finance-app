@@ -1,4 +1,4 @@
-// mod4_wealth.js · Stage 6 r4
+// mod4_wealth.js · Stage 6 r6
 (function () {
   'use strict';
 
@@ -43,7 +43,7 @@
   ]
 }`;
 
-  const UNIFIED_AI_PROMPT = `請分析我上傳的金融結單 PDF，自動判斷屬於「券商／銀行股票結單」或「保險保單結單」，並嚴格按以下最新 JSON 格式（Stage 6 r4）只輸出純 JSON（數值一律為純數字、不加千分位逗號）：
+  const UNIFIED_AI_PROMPT = `請分析我上傳的金融結單 PDF，自動判斷屬於「券商／銀行股票結單」或「保險保單結單」，並嚴格按以下最新 JSON 格式（Stage 6 r6）只輸出純 JSON（數值一律為純數字、不加千分位逗號）：
 
 【情況 A：券商／銀行股票結單（IBKR、大豐銀行證券、富途等）】
 {
@@ -96,7 +96,7 @@
       "insurer": "AIA 或 Manulife",
       "policyNo": "保單號碼",
       "name": "保單名稱",
-      "policyKind": "ILAS（投連基金保單）或 SAVINGS（傳統儲蓄保單）",
+      "policyKind": "ILAS（投資相連保單）或 SAVINGS（傳統儲蓄保單）",
       "currency": "USD 或 HKD",
       "startDate": "YYYY-MM-DD",
       "statementDate": "YYYY-MM-DD",
@@ -121,7 +121,7 @@
   ]
 }
 ※ 保單結單防呆規則：
-1. policyKind 必填："ILAS"（投連基金保單如 AIA 您想、宏利傲峰）或 "SAVINGS"（傳統儲蓄如 AIA 愛無憂5），供報表分開計算回報。
+1. policyKind 必填："ILAS"（投資相連保單如 AIA 您想、宏利傲峰）或 "SAVINGS"（傳統儲蓄如 AIA 愛無憂5），供報表分開計算回報。
 2. 如結單未列明開單至今累計本金，principal 填 null（保留 App 既有本金不覆寫）；未列明現有 FPDA 總結餘時 fpdaBalance 填 null（系統會自動將本期 periodDividends 累加至 FPDA）。
 3. 若含純消費醫療附加保障，請獨立拆填入 medicalRiderAmount，並於 savingsEndYear 填入儲蓄主約供滿年份（如 2029）。
 4. 退保價值如無獨立列明則填與 accountValue 相同。`;
@@ -1364,7 +1364,7 @@
                 const isForeign = inv.currency !== state.meta.baseCurrency;
                 const baseEq = isForeign ? Store.convertToBase(m.marketValue, inv.currency, state) : null;
                 const showTicker = inv.ticker && (!m.isInsurance || String(inv.ticker).toUpperCase() !== String(inv.policyNo || '').toUpperCase());
-                const polKindLabel = m.isInsurance ? (Store.inferPolicyKind(inv) === 'SAVINGS' ? '儲蓄保單' : '投連保單') : tMeta.shortLabel;
+                const polKindLabel = m.isInsurance ? (Store.inferPolicyKind(inv) === 'SAVINGS' ? '儲蓄保單' : '投資相連') : tMeta.shortLabel;
 
                 return (
                   <button
@@ -1905,7 +1905,7 @@
                     <div className="relative flex items-center justify-between text-[11px] text-white/85 tabular-nums gap-2">
                       <span className="truncate">
                         {m.isInsurance
-                          ? `${Store.inferPolicyKind(focusedInv) === 'SAVINGS' ? '傳統儲蓄保單' : '投連基金保單'}${focusedInv.startDate ? ` · 起保 ${focusedInv.startDate}` : ''}`
+                          ? `${Store.inferPolicyKind(focusedInv) === 'SAVINGS' ? '傳統儲蓄保單' : '投資相連保單'}${focusedInv.startDate ? ` · 起保 ${focusedInv.startDate}` : ''}`
                           : (focusedInv.shares ? `${focusedInv.shares} 股 · 均價 ${Store.formatMoney(avgCost, focusedInv.currency)} · 現價 ${Store.formatMoney(unitPrice, focusedInv.currency)}` : '未記錄股數')}
                       </span>
                       <span className="shrink-0">結單 {focusedInv.lastUpdated}</span>
@@ -2084,7 +2084,7 @@
                           onChange={(e) => setEditDraft((p) => Object.assign({}, p, { policyKind: e.target.value }))}
                           className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/[0.12] text-[13px] text-white outline-none"
                         >
-                          <option value="ILAS">投連基金保單（如 AIA 您想、宏利傲峰）</option>
+                          <option value="ILAS">投資相連保單（如 AIA 您想、宏利傲峰）</option>
                           <option value="SAVINGS">傳統儲蓄保單（如 AIA 愛無憂5）</option>
                         </select>
                       </div>

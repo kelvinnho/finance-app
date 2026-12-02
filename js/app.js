@@ -1606,37 +1606,6 @@
             </div>
           </div>
 
-          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[14px] font-medium text-white">保單估值口徑</div>
-              <div className="text-[11px] text-zinc-500">決定保單計入總淨資產之基準</div>
-            </div>
-            <div data-segmented="true" className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5 shrink-0">
-              {[
-                { v: 'ACCOUNT', l: '帳面值' },
-                { v: 'SURRENDER', l: '退保值' }
-              ].map((opt) => {
-                const active = (state.meta.policyValuationMode || 'ACCOUNT') === opt.v;
-                return (
-                  <button
-                    key={opt.v}
-                    type="button"
-                    data-seg-active={active ? 'true' : undefined}
-                    onClick={() => {
-                      Store.setPolicyValuationMode(opt.v);
-                      showToast(opt.v === 'SURRENDER' ? '保單改以退保參考值計入淨資產' : '保單改以帳面價值計入淨資產');
-                    }}
-                    className={`px-2.5 py-1.5 rounded-lg text-[12px] font-semibold transition whitespace-nowrap ${
-                      active ? 'bg-[#26262C] text-white shadow-sm' : 'text-zinc-400'
-                    }`}
-                  >
-                    {opt.l}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="px-4 py-3.5 flex items-center justify-between">
             <div>
               <div className="text-[14px] font-medium text-white">主計價幣種</div>

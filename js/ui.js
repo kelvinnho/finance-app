@@ -890,9 +890,15 @@
 
   function NumericKeypadPanel({ expr, setExpr, label, currency, quickAdds, onConfirm, onCancel }) {
     const hasOperator = hasCalcOp(expr);
-    const showC = canClearEntry(expr);
     const previewVal = Math.max(0, evalCalcExpr(expr));
     const sym = currency ? window.WealthStore.getCurrencySymbol(currency) : '';
+    const displayRef = useRef(null);
+
+    useEffect(() => {
+      if (displayRef.current) {
+        displayRef.current.scrollLeft = displayRef.current.scrollWidth;
+      }
+    }, [expr]);
 
     const press = (k) => {
       setExpr((prev) => applyCalcKey(prev, k));
@@ -904,21 +910,25 @@
     };
 
     const keys = [
-      [showC ? 'C' : 'AC', 'BACK', '%', '÷'],
-      ['7', '8', '9', '×'],
-      ['4', '5', '6', '-'],
-      ['1', '2', '3', '+'],
-      ['00', '0', '.', hasOperator ? '=' : 'OK']
+      ['÷', '×', '-', '+'],
+      ['7', '8', '9', 'AC'],
+      ['4', '5', '6', 'BACK'],
+      ['1', '2', '3', '='],
+      ['00', '0', '.', 'OK']
     ];
 
     return (
       <div className="bg-[#121215] border-t border-white/15 rounded-t-[24px] w-full max-w-[480px] overflow-hidden shadow-2xl anim-sheet-up">
-        <div className="px-5 pt-3.5 pb-2.5 flex items-center justify-between border-b border-white/[0.08]">
-          <div className="min-w-0">
+        <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-white/[0.08]">
+          <div className="min-w-0 flex-1">
             <div className="text-[12px] text-zinc-400">{label || '輸入金額'}</div>
-            <div className={`font-bold text-white tabular-nums tracking-tight truncate ${expr.length > 13 ? 'text-[22px]' : 'text-[28px]'}`}>
-              {sym && <span className="text-[16px] text-zinc-400 mr-1.5 font-medium">{sym}</span>}
-              {expr}
+            <div ref={displayRef} className="w-full overflow-x-auto no-scrollbar">
+              <div className={`inline-block font-bold text-white tabular-nums tracking-tight whitespace-nowrap ${
+                expr.length > 16 ? 'text-[18px]' : expr.length > 12 ? 'text-[22px]' : 'text-[27px]'
+              }`}>
+                {sym && <span className="text-[15px] text-zinc-400 mr-1.5 font-medium">{sym}</span>}
+                {expr}
+              </div>
             </div>
             {hasOperator && (
               <div className="text-[12px] text-emerald-400 tabular-nums">= {sym} {previewVal.toLocaleString('en-US')}</div>
@@ -934,7 +944,7 @@
         </div>
 
         {Array.isArray(quickAdds) && quickAdds.length > 0 && (
-          <div className="px-3.5 pt-2.5 flex gap-2">
+          <div className="px-2.5 pt-2 flex gap-1.5">
             {quickAdds.map((n) => (
               <button
                 key={n}
@@ -949,14 +959,15 @@
         )}
 
         <div
-          className="p-3 grid grid-cols-4 gap-2"
-          style={{ paddingBottom: 'max(16px, calc(env(safe-area-inset-bottom) + 6px))' }}
+          className="p-1.5 grid grid-cols-4 gap-1.5"
+          style={{ paddingBottom: 'max(14px, calc(env(safe-area-inset-bottom) + 4px))' }}
         >
           {keys.flat().map((k) => {
             const isConfirm = k === 'OK';
-            const isOp = k === '+' || k === '-' || k === '×' || k === '÷' || k === '=';
-            const isClear = k === 'AC' || k === 'C';
-            const isFunc = k === 'BACK' || k === '%';
+            const isEquals = k === '=';
+            const isOp = k === '+' || k === '-' || k === '×' || k === '÷';
+            const isClear = k === 'AC';
+            const isBack = k === 'BACK';
             return (
               <button
                 key={k}
@@ -968,19 +979,21 @@
                     press(k);
                   }
                 }}
-                className={`h-[48px] rounded-2xl font-semibold flex items-center justify-center transition active:scale-95 tabular-nums ${
+                className={`h-[54px] rounded-xl font-semibold flex items-center justify-center transition active:scale-95 tabular-nums ${
                   isConfirm
-                    ? 'bg-white text-black font-bold text-[15px]'
+                    ? 'bg-white text-black font-bold text-[16px]'
+                    : isEquals
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-400/35 text-[22px] font-bold'
                     : isOp
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[20px]'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[22px]'
                     : isClear
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[15px] font-bold'
-                    : isFunc
-                    ? 'bg-[#2C2D38] text-sky-200 border border-sky-400/20 text-[16px]'
-                    : 'bg-[#1A1A1F] text-white border border-white/[0.06] text-[19px]'
+                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[16px] font-bold'
+                    : isBack
+                    ? 'bg-[#2C2D38] text-sky-200 border border-sky-400/20 text-[18px]'
+                    : 'bg-[#1A1A1F] text-white border border-white/[0.06] text-[21px]'
                 }`}
               >
-                {k === 'BACK' ? '⌫' : k === 'OK' ? '確認' : k === '-' ? '−' : k}
+                {isBack ? '⌫' : isConfirm ? '確認' : k === '-' ? '−' : k}
               </button>
             );
           })}

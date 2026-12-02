@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 6 r4 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 6 r6 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -355,15 +355,26 @@
     );
   }
 
-  // ---- Pure SVG Snapshot Trend Line Chart ----
+  // ---- Pure SVG Snapshot Trend Line Chart (Zero-Truncation Multi-Line Readout) ----
   function SnapshotTrendChart({ snapshots, baseCurrency, isLight }) {
-    const chrono = useMemo(() => [...(snapshots || [])].reverse(), [snapshots]);
-    const [activeIdx, setActiveIdx] = useState(chrono.length - 1);
+    const chrono = useMemo(() => {
+      return [...(snapshots || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    }, [snapshots]);
+    const [activeIdx, setActiveIdx] = useState(Math.max(0, chrono.length - 1));
 
     if (chrono.length < 2) return null;
 
     const safeIdx = Math.min(chrono.length - 1, Math.max(0, activeIdx));
     const activeSnap = chrono[safeIdx];
+    const prevSnap = safeIdx > 0 ? chrono[safeIdx - 1] : null;
+    const stepDelta = prevSnap ? window.WealthStore.round2(Number(activeSnap.totalValueBase || 0) - Number(prevSnap.totalValueBase || 0)) : null;
+
+    const multiYear = chrono.length >= 2 && String(chrono[0].date || '').slice(0, 4) !== String(chrono[chrono.length - 1].date || '').slice(0, 4);
+    const fmtTick = (iso) => {
+      if (!iso || iso.length < 10) return iso || '';
+      return multiYear ? `${iso.slice(2, 4)}/${iso.slice(5, 7)}` : `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+    };
+
     const vals = chrono.map((s) => Number(s.totalValueBase || 0));
     const minV = Math.min(...vals);
     const maxV = Math.max(...vals);
@@ -374,8 +385,8 @@
 
     const vbW = 340;
     const vbH = 128;
-    const padL = 12;
-    const padR = 12;
+    const padL = 22;
+    const padR = 22;
     const padT = 14;
     const padB = 22;
     const plotW = vbW - padL - padR;
@@ -391,14 +402,25 @@
     const areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
 
     return (
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {activeSnap && (
-          <div className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.07] space-y-0.5 text-[11.5px]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-200 font-medium truncate">{activeSnap.label}</span>
-              <FullMoney amount={activeSnap.totalValueBase} currency={baseCurrency} size="sm" className="text-emerald-300 font-bold shrink-0" />
+          <div className="px-3 py-2.5 rounded-xl bg-black/45 border border-white/[0.07] space-y-1.5 text-[12px]">
+            <div className="text-white font-semibold leading-snug break-words">
+              {activeSnap.label}
             </div>
-            <div className="text-[10.5px] text-zinc-500 tabular-nums">{activeSnap.date}</div>
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-zinc-400 tabular-nums">
+                {activeSnap.date}{activeSnap.broker ? ` · ${activeSnap.broker}` : ''}
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                <FullMoney amount={activeSnap.totalValueBase} currency={baseCurrency} size="sm" className="text-emerald-300 font-bold" />
+                {stepDelta != null && (
+                  <span className={`text-[10.5px] font-semibold tabular-nums ${stepDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    ({stepDelta >= 0 ? '+' : ''}{formatCompactBase(stepDelta)})
+                  </span>
+                )}
+              </span>
+            </div>
           </div>
         )}
 
@@ -414,16 +436,19 @@
           <path d={areaD} fill="url(#snapAreaGrad)" />
           <path d={lineD} fill="none" stroke="#34D399" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
 
-          {pts.map((p) => {
+          {pts.map((p, idx) => {
             const isSel = p.idx === safeIdx;
+            const showTick = pts.length <= 6 || idx === 0 || idx === pts.length - 1 || idx % 2 === 0;
             return (
               <g key={p.s.id} onClick={() => setActiveIdx(p.idx)} className="cursor-pointer">
                 <circle cx={p.x} cy={p.y} r="14" fill="transparent" />
                 {isSel && <circle cx={p.x} cy={p.y} r="7" fill="rgba(52,211,153,0.25)" />}
                 <circle cx={p.x} cy={p.y} r={isSel ? '4.2' : '3'} fill={isSel ? (isLight ? '#059669' : '#34D399') : (isLight ? '#FFFFFF' : '#0B0B0D')} stroke="#34D399" strokeWidth="2" />
-                <text x={p.x} y={vbH - 5} textAnchor="middle" fontSize="9" fontWeight={isSel ? '700' : '500'} fill={isLight ? (isSel ? '#0F172A' : '#64748B') : (isSel ? '#FFFFFF' : '#71717A')}>
-                  {(p.s.date || '').slice(2, 7)}
-                </text>
+                {showTick && (
+                  <text x={p.x} y={vbH - 5} textAnchor="middle" fontSize="9" fontWeight={isSel ? '700' : '500'} fill={isLight ? (isSel ? '#0F172A' : '#64748B') : (isSel ? '#FFFFFF' : '#71717A')}>
+                    {fmtTick(p.s.date)}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -500,6 +525,7 @@
     const [detailCompareCat, setDetailCompareCat] = useState(null);
     const [detailPool, setDetailPool] = useState(null);
     const [deferredAnnualOpen, setDeferredAnnualOpen] = useState(false);
+    const [expandedSnapMap, setExpandedSnapMap] = useState({});
 
     const presets = useMemo(() => buildPresetRanges(), []);
     const metrics = useMemo(() => Store.getSummaryMetrics(state), [state]);
@@ -1206,11 +1232,22 @@
         return d >= invWindow.start && d <= invWindow.end;
       };
 
+      // Checks whether a holding / deposit / policy existed or overlapped with [invWindow.start, invWindow.end]
+      const overlapsWindow = (startISO, endISO) => {
+        if (!invWindow.bounded) return true;
+        const s = startISO || '';
+        const e = endISO || '9999-12-31';
+        if (!s) return Boolean(endISO && endISO >= invWindow.start && endISO <= invWindow.end);
+        return s <= invWindow.end && e >= invWindow.start;
+      };
+
       const getBankLabelForInv = (inv) => {
         if (!inv || !inv.linkedAccountId) return '';
         const acc = (state.accounts || []).find((a) => a.id === inv.linkedAccountId);
         return acc ? acc.name : '';
       };
+
+      const isCurrentYearOrAll = !invWindow.bounded || invScope === 'THIS_YEAR';
 
       // ---- A. Pure Investments (FD + TBILL + STOCK_ETF — Strictly Excludes Insurance Policies!) ----
       let activeCostBase = 0;
@@ -1230,23 +1267,31 @@
       let totalFeesBase = 0;
       let hiddenCounted = 0;
 
-      // Liquidity Tiers (Whole Portfolio)
+      // Liquidity Tiers (Whole Portfolio — Live View)
       let liqInstantBase = Math.max(0, metrics.walletTotal);
-      let liqShortBase = 0; // <= 90d FDs/T-Bills + Stocks/ETFs
-      let liqLongBase = 0;  // > 90d FDs/T-Bills + Policies
+      let liqShortBase = 0;
+      let liqLongBase = 0;
 
-      // Maturity Ladder Buckets
-      const ladderBuckets = [
-        { id: 'd30', label: '已到期 / 30 天內', color: '#34D399', principalBase: 0, interestBase: 0, items: [] },
-        { id: 'd90', label: '1 – 3 個月內', color: '#38BDF8', principalBase: 0, interestBase: 0, items: [] },
-        { id: 'd180', label: '3 – 6 個月內', color: '#FBBF24', principalBase: 0, interestBase: 0, items: [] },
-        { id: 'd180p', label: '6 個月以上', color: '#A78BFA', principalBase: 0, interestBase: 0, items: [] }
-      ];
+      // Term Schedule Buckets (All-Time: by remaining days; Bounded Year/Custom: by period status!)
+      const termBuckets = invWindow.bounded
+        ? [
+            { id: 'closed', label: '期內已結清', color: '#34D399', principalBase: 0, interestBase: 0, items: [] },
+            { id: 'maturing', label: '期內到期', color: '#38BDF8', principalBase: 0, interestBase: 0, items: [] },
+            { id: 'holding', label: '期內開立／跨期持有', color: '#FBBF24', principalBase: 0, interestBase: 0, items: [] }
+          ]
+        : [
+            { id: 'd30', label: '已到期 / 30 天內', color: '#34D399', principalBase: 0, interestBase: 0, items: [] },
+            { id: 'd90', label: '1 – 3 個月內', color: '#38BDF8', principalBase: 0, interestBase: 0, items: [] },
+            { id: 'd180', label: '3 – 6 個月內', color: '#FBBF24', principalBase: 0, interestBase: 0, items: [] },
+            { id: 'd180p', label: '6 個月以上', color: '#A78BFA', principalBase: 0, interestBase: 0, items: [] }
+          ];
 
-      // ---- B. Policies (Split into ILAS vs SAVINGS + Closed Policies) ----
+      // ---- B. Policies (Split into ILAS vs SAVINGS + Closed Policies, Time-Scoped!) ----
       const ilasList = [];
       const savingsList = [];
       const closedPolicies = [];
+      let periodPolicyContribBase = 0;
+      let periodPolicyContribCount = 0;
 
       const concentrationList = [];
       const contribList = [];
@@ -1262,8 +1307,14 @@
           ? `${bankName} · ${inv.name}`
           : (inv.name || inv.ticker || '未命名項目');
 
+        const invStart = inv.startDate || inv.lastUpdated || '';
+        const invEnd = isClosed
+          ? (inv.closedDate || inv.maturityDate || invStart)
+          : (inv.maturityDate || '9999-12-31');
+
         if (inv.type === 'INSURANCE') {
           const kind = Store.inferPolicyKind(inv);
+          const inPeriod = overlapsWindow(invStart, isClosed ? (inv.closedDate || inv.lastUpdated) : '9999-12-31');
           const priB = Store.convertToBase(m.principal, cur, state);
           const valB = Store.convertToBase(m.marketValue, cur, state);
           const surrB = Store.convertToBase(m.surrenderValue, cur, state);
@@ -1271,6 +1322,9 @@
           const divB = Store.convertToBase(m.cumulativeDividends, cur, state);
           const chgB = Store.convertToBase(m.cumulativeCharges, cur, state);
           const pnlB = Store.convertToBase(m.pnl, cur, state);
+
+          if (!isClosed) liqLongBase = Store.round2(liqLongBase + valB);
+          if (!inPeriod) return;
 
           if (isClosed) {
             const lifeNet = Store.round2((inv.realizedPnl || 0) + (inv.cumulativeDividends || 0));
@@ -1290,7 +1344,6 @@
             return;
           }
 
-          liqLongBase = Store.round2(liqLongBase + valB);
           const polItem = {
             id: inv.id,
             name: inv.name,
@@ -1323,61 +1376,102 @@
         }
 
         // ---- Pure Investment Item (FD / TBILL / STOCK_ETF) ----
+        // Always calculate live liquidity from currently active items
         if (!isClosed) {
-          const priB = Store.convertToBase(m.principal, cur, state);
-          const valB = Store.convertToBase(m.marketValue, cur, state);
-          activeCostBase = Store.round2(activeCostBase + priB);
-          activeValBase = Store.round2(activeValBase + valB);
+          const liveValB = Store.convertToBase(m.marketValue, cur, state);
+          if (inv.type === 'FIXED_DEPOSIT' || inv.type === 'TBILL') {
+            const rem = m.remainingDays != null ? m.remainingDays : 180;
+            if (rem <= 90) liqShortBase = Store.round2(liqShortBase + liveValB);
+            else liqLongBase = Store.round2(liqLongBase + liveValB);
+          } else {
+            liqShortBase = Store.round2(liqShortBase + liveValB);
+          }
+        }
 
-          concentrationList.push({
-            id: inv.id,
-            label: inv.type === 'STOCK_ETF' && inv.ticker ? `${inv.ticker} · ${inv.name}` : displayName,
-            type: inv.type,
-            valBase: valB
-          });
+        // Time-scoped inclusion for Overview, Term Schedule & Top Holdings
+        const includeInPeriodHoldings = invWindow.bounded
+          ? overlapsWindow(invStart, invEnd)
+          : !isClosed;
+
+        if (includeInPeriodHoldings) {
+          const effPri = m.principal > 0 ? m.principal : (isClosed && inv.currentValue ? inv.currentValue : 0);
+          const effVal = isClosed ? (inv.currentValue || effPri) : m.marketValue;
+          const priB = Store.convertToBase(effPri, cur, state);
+          const valB = Store.convertToBase(effVal, cur, state);
+
+          if (!isClosed || invWindow.bounded) {
+            activeCostBase = Store.round2(activeCostBase + priB);
+            activeValBase = Store.round2(activeValBase + valB);
+          }
+
+          if (!isClosed) {
+            concentrationList.push({
+              id: inv.id,
+              label: inv.type === 'STOCK_ETF' && inv.ticker ? `${inv.ticker} · ${inv.name}` : displayName,
+              type: inv.type,
+              valBase: valB
+            });
+          }
 
           if (inv.type === 'FIXED_DEPOSIT' || inv.type === 'TBILL') {
             lowRiskCostBase = Store.round2(lowRiskCostBase + priB);
             lowRiskValBase = Store.round2(lowRiskValBase + valB);
-            const expIntB = Store.convertToBase(m.expectedInterest, cur, state);
+            const itemInt = isClosed ? (inv.cumulativeDividends || inv.realizedPnl || 0) : m.expectedInterest;
+            const expIntB = Store.convertToBase(itemInt, cur, state);
             expectedTermIntBase = Store.round2(expectedTermIntBase + expIntB);
             if (m.impliedApr > 0 && priB > 0) {
               weightedAprNumerator += priB * m.impliedApr;
               weightedAprDenom += priB;
               estTermAnnualInterestBase = Store.round2(estTermAnnualInterestBase + priB * (m.impliedApr / 100));
             }
-            if (inv.type === 'TBILL') {
+            if (!isClosed && inv.type === 'TBILL') {
               const pnlB = Store.convertToBase(m.pnl, cur, state);
               unrealizedBase = Store.round2(unrealizedBase + pnlB);
               contribList.push({ id: inv.id, label: displayName, pnlBase: pnlB, pnlPct: m.pnlPct });
             }
 
-            // Assign to Maturity Ladder & Liquidity Tier
-            const rem = m.remainingDays != null ? m.remainingDays : 180;
-            if (rem <= 90) liqShortBase = Store.round2(liqShortBase + valB);
-            else liqLongBase = Store.round2(liqLongBase + valB);
+            let bIdx = 0;
+            let statusTag = '';
+            if (invWindow.bounded) {
+              if (isClosed) {
+                bIdx = 0;
+                statusTag = '已結清';
+              } else if (inv.maturityDate && inv.maturityDate >= invWindow.start && inv.maturityDate <= invWindow.end) {
+                bIdx = 1;
+                statusTag = '期內到期';
+              } else {
+                bIdx = 2;
+                statusTag = (invStart >= invWindow.start && invStart <= invWindow.end) ? '期內開立' : '跨期持有';
+              }
+            } else {
+              const rem = m.remainingDays != null ? m.remainingDays : 180;
+              bIdx = rem <= 30 ? 0 : rem <= 90 ? 1 : rem <= 180 ? 2 : 3;
+            }
 
-            const bIdx = rem <= 30 ? 0 : rem <= 90 ? 1 : rem <= 180 ? 2 : 3;
-            ladderBuckets[bIdx].principalBase = Store.round2(ladderBuckets[bIdx].principalBase + priB);
-            ladderBuckets[bIdx].interestBase = Store.round2(ladderBuckets[bIdx].interestBase + expIntB);
-            ladderBuckets[bIdx].items.push({
+            termBuckets[bIdx].principalBase = Store.round2(termBuckets[bIdx].principalBase + priB);
+            termBuckets[bIdx].interestBase = Store.round2(termBuckets[bIdx].interestBase + expIntB);
+            termBuckets[bIdx].items.push({
               id: inv.id,
               label: displayName,
               currency: cur,
-              principal: m.principal,
-              expectedInterest: m.expectedInterest,
+              principal: effPri,
+              expectedInterest: itemInt,
               apr: m.impliedApr,
-              maturityDate: inv.maturityDate || '-',
+              startDate: inv.startDate || '-',
+              maturityDate: isClosed ? (inv.closedDate || inv.maturityDate || '-') : (inv.maturityDate || '-'),
               remainingDays: m.remainingDays,
-              isMatured: m.isMatured
+              isMatured: m.isMatured,
+              isClosed,
+              statusTag
             });
           } else {
             equityCostBase = Store.round2(equityCostBase + priB);
             equityValBase = Store.round2(equityValBase + valB);
-            liqShortBase = Store.round2(liqShortBase + valB);
-            const pnlB = Store.convertToBase(m.pnl, cur, state);
-            unrealizedBase = Store.round2(unrealizedBase + pnlB);
-            contribList.push({ id: inv.id, label: inv.ticker ? `${inv.ticker} · ${inv.name}` : displayName, pnlBase: pnlB, pnlPct: m.pnlPct });
+            if (!isClosed) {
+              const pnlB = Store.convertToBase(m.pnl, cur, state);
+              unrealizedBase = Store.round2(unrealizedBase + pnlB);
+              contribList.push({ id: inv.id, label: inv.ticker ? `${inv.ticker} · ${inv.name}` : displayName, pnlBase: pnlB, pnlPct: m.pnlPct });
+            }
           }
         }
 
@@ -1422,28 +1516,30 @@
         }
       });
 
-      // ---- C. High-Yield Demand Savings Passive Income (e.g. 螞蟻銀行 2.2%) ----
+      // ---- C. High-Yield Demand Savings Passive Income (Only for All-Time / Current Year!) ----
       let demandYieldPrincipalBase = 0;
       let demandAnnualIntBase = 0;
       let demandAprNum = 0;
       const demandSources = [];
-      (state.accounts || []).forEach((acc) => {
-        (acc.balances || []).forEach((bal) => {
-          const info = Store.getDailySavingsInterest(bal);
-          if (info.enabled && bal.amount > 0) {
-            const pB = Store.convertToBase(bal.amount, bal.currency, state);
-            const aB = Store.convertToBase(info.annualEst, bal.currency, state);
-            demandYieldPrincipalBase = Store.round2(demandYieldPrincipalBase + pB);
-            demandAnnualIntBase = Store.round2(demandAnnualIntBase + aB);
-            demandAprNum += pB * info.apr;
-            demandSources.push({
-              label: `${acc.name} (${bal.currency} ${info.apr}%)`,
-              annualBase: aB,
-              monthlyBase: Store.round2(aB / 12)
-            });
-          }
+      if (isCurrentYearOrAll) {
+        (state.accounts || []).forEach((acc) => {
+          (acc.balances || []).forEach((bal) => {
+            const info = Store.getDailySavingsInterest(bal);
+            if (info.enabled && bal.amount > 0) {
+              const pB = Store.convertToBase(bal.amount, bal.currency, state);
+              const aB = Store.convertToBase(info.annualEst, bal.currency, state);
+              demandYieldPrincipalBase = Store.round2(demandYieldPrincipalBase + pB);
+              demandAnnualIntBase = Store.round2(demandAnnualIntBase + aB);
+              demandAprNum += pB * info.apr;
+              demandSources.push({
+                label: `${acc.name} (${bal.currency} ${info.apr}%)`,
+                annualBase: aB,
+                monthlyBase: Store.round2(aB / 12)
+              });
+            }
+          });
         });
-      });
+      }
 
       const totalYieldPrincipalBase = Store.round2(demandYieldPrincipalBase + weightedAprDenom);
       const totalPassiveAnnualBase = Store.round2(demandAnnualIntBase + estTermAnnualInterestBase);
@@ -1458,12 +1554,15 @@
       const liqShortPct = Math.round((liqShortBase / liqTotal) * 100);
       const liqLongPct = Math.max(0, 100 - liqInstantPct - liqShortPct);
 
-      // Pure transactions in window
+      // Pure transactions in window (Investment settlements, dividends/interest, & policy contributions)
       (state.transactions || []).forEach((tx) => {
         const txDate = tx.date || '';
         if (!inRange(txDate)) return;
 
-        if (tx.type === 'INVEST_SETTLEMENT') {
+        if (tx.type === 'POLICY_CONTRIB') {
+          periodPolicyContribBase = Store.round2(periodPolicyContribBase + Store.convertToBase(tx.amount, tx.currency, state));
+          periodPolicyContribCount += 1;
+        } else if (tx.type === 'INVEST_SETTLEMENT') {
           const pnl = tx.realizedPnl != null ? tx.realizedPnl : (tx.amount || 0);
           const pnlB = Store.convertToBase(pnl, tx.currency, state);
           realizedCapBase = Store.round2(realizedCapBase + pnlB);
@@ -1474,7 +1573,7 @@
             currency: tx.currency,
             amount: pnl,
             amountBase: pnlB,
-            badge: '結單流水',
+            badge: '結單紀錄',
             badgeCls: 'bg-sky-500/20 text-sky-300'
           });
         } else if (invWindow.bounded && tx.type === 'INCOME' && tx.categoryId === 'cat_dividend' && tx.subCategoryId !== 'sub_dv_1') {
@@ -1494,8 +1593,6 @@
       });
 
       const realizedTotalBase = Store.round2(realizedCapBase + dividendIntBase);
-      // Pure Investment Grand Return: for ALL scope, includes unrealized + realized + expected term interest if only FDs exist?
-      // Keep clean: grandReturnBase = unrealized + realizedTotalBase (pure realized + unrealized, zero policy distortion!)
       const grandReturnBase = invWindow.bounded
         ? realizedTotalBase
         : Store.round2(unrealizedBase + realizedTotalBase);
@@ -1507,7 +1604,6 @@
       const lowRiskPct = activeValBase > 0 ? Math.round((lowRiskValBase / activeValBase) * 100) : 0;
       const equityPct = activeValBase > 0 ? Math.max(0, 100 - lowRiskPct) : 0;
 
-      // Summarize ILAS vs SAVINGS policies
       const summarizePolicies = (arr) => {
         const valBase = Store.round2(arr.reduce((s, x) => s + x.valBase, 0));
         const costBase = Store.round2(arr.reduce((s, x) => s + x.principalBase, 0));
@@ -1523,21 +1619,22 @@
       const savingsSummary = summarizePolicies(savingsList);
       const totalPolicyCount = ilasSummary.count + savingsSummary.count;
 
-      ladderBuckets.forEach((b) => {
-        b.items.sort((a, x) => (a.remainingDays || 0) - (x.remainingDays || 0));
+      termBuckets.forEach((b) => {
+        b.items.sort((a, x) => String(a.maturityDate || '').localeCompare(String(x.maturityDate || '')));
       });
-      const totalTermCount = ladderBuckets.reduce((s, b) => s + b.items.length, 0);
+      const totalTermCount = termBuckets.reduce((s, b) => s + b.items.length, 0);
 
       concentrationList.sort((a, b) => b.valBase - a.valBase);
+      const concDenom = Math.max(1, concentrationList.reduce((s, x) => s + x.valBase, 0));
       const topHoldings = concentrationList.slice(0, 5).map((h) => Object.assign({}, h, {
-        weightPct: activeValBase > 0 ? Math.round((h.valBase / activeValBase) * 100) : 0
+        weightPct: Math.round((h.valBase / concDenom) * 100)
       }));
       const top1Weight = topHoldings[0] ? topHoldings[0].weightPct : 0;
       const top3Weight = topHoldings.slice(0, 3).reduce((s, h) => s + h.weightPct, 0);
       const concentrationStatus = top1Weight >= 50
-        ? { label: '單一高度集中', cls: 'bg-amber-500/20 text-amber-300' }
+        ? { label: '單一佔比較高', cls: 'bg-amber-500/20 text-amber-300' }
         : top1Weight >= 30
-        ? { label: '適度集中', cls: 'bg-sky-500/20 text-sky-300' }
+        ? { label: '配置適中', cls: 'bg-sky-500/20 text-sky-300' }
         : { label: '配置分散均衡', cls: 'bg-emerald-500/20 text-emerald-300' };
 
       contribList.sort((a, b) => b.pnlBase - a.pnlBase);
@@ -1549,6 +1646,7 @@
 
       return {
         isBounded: invWindow.bounded,
+        isCurrentYearOrAll,
         activeCostBase,
         activeValBase,
         lowRiskCostBase,
@@ -1571,12 +1669,14 @@
         liqInstantPct,
         liqShortPct,
         liqLongPct,
-        ladderBuckets,
+        termBuckets,
         totalTermCount,
         ilasSummary,
         savingsSummary,
         closedPolicies,
         totalPolicyCount,
+        periodPolicyContribBase,
+        periodPolicyContribCount,
         totalRoiPct,
         equityRoiPct,
         feeDragPct,
@@ -1597,15 +1697,65 @@
         winCount,
         winRate
       };
-    }, [state, invWindow, baseCur, metrics.walletTotal]);
+    }, [state, invWindow, invScope, baseCur, metrics.walletTotal]);
 
-    const filteredSnapshots = useMemo(() => {
-      const all = state.wealthSnapshots || [];
-      if (!invWindow.bounded) return all;
-      return all.filter((sn) => sn && sn.date && sn.date >= invWindow.start && sn.date <= invWindow.end);
+    // Filter & Compute Statement Period Performance (Snapshots within Selected Time Scope)
+    const statementPerf = useMemo(() => {
+      const all = (state.wealthSnapshots || []).filter((sn) => sn && sn.date);
+      const inPeriod = invWindow.bounded
+        ? all.filter((sn) => sn.date >= invWindow.start && sn.date <= invWindow.end)
+        : all;
+
+      // Sort newest first for display list
+      const descList = [...inPeriod].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      // Sort oldest first for period performance math
+      const ascList = [...descList].reverse();
+
+      if (ascList.length < 2) {
+        return {
+          count: descList.length,
+          canCompute: false,
+          list: descList,
+          firstSnap: ascList[0] || null,
+          lastSnap: ascList[0] || null,
+          valDelta: 0,
+          valDeltaPct: null,
+          priDelta: 0,
+          pnlDelta: 0,
+          pnlDeltaPct: null
+        };
+      }
+
+      const firstSnap = ascList[0];
+      const lastSnap = ascList[ascList.length - 1];
+      const v0 = Number(firstSnap.totalValueBase || 0);
+      const v1 = Number(lastSnap.totalValueBase || 0);
+      const p0 = Number(firstSnap.totalPrincipalBase || 0);
+      const p1 = Number(lastSnap.totalPrincipalBase || 0);
+      const g0 = Number(firstSnap.totalPnlBase != null ? firstSnap.totalPnlBase : (v0 - p0));
+      const g1 = Number(lastSnap.totalPnlBase != null ? lastSnap.totalPnlBase : (v1 - p1));
+
+      const valDelta = Store.round2(v1 - v0);
+      const valDeltaPct = v0 > 0 ? Store.round2((valDelta / v0) * 100) : null;
+      const priDelta = Store.round2(p1 - p0);
+      const pnlDelta = Store.round2(g1 - g0);
+      const avgBase = p0 > 0 ? p0 : (v0 > 0 ? v0 : 0);
+      const pnlDeltaPct = avgBase > 0 ? Store.round2((pnlDelta / avgBase) * 100) : null;
+
+      return {
+        count: descList.length,
+        canCompute: true,
+        list: descList,
+        firstSnap,
+        lastSnap,
+        valDelta,
+        valDeltaPct,
+        priDelta,
+        pnlDelta,
+        pnlDeltaPct
+      };
     }, [state.wealthSnapshots, invWindow]);
 
-    const latestSnap = filteredSnapshots[0] || null;
     const cfSavingsBadge = formatSavingsBadge(cashflowData.inc, cashflowData.net, cashflowData.savingsRate);
 
     return (
@@ -2477,11 +2627,11 @@
           )}
 
           {/* ========================================================== */}
-          {/* TAB 3: PURE INVESTMENT ANALYTICS + LADDER + POLICY ZONE    */}
+          {/* TAB 3: PURE INVESTMENT ANALYTICS + TERM SCHEDULE + POLICY  */}
           {/* ========================================================== */}
           {reportTab === 'INVEST' && (
             <>
-              {/* Hero Card: Pure Investment Summary (Excluded Policies -> Clean, Accurate Signal) */}
+              {/* Hero Card: Pure Investment Summary (Time-Scope Aware, HK/MO Terminology) */}
               <div className="relative rounded-[20px] bg-[#13141A] border border-white/[0.11] p-3.5 space-y-2.5 overflow-hidden shadow-md">
                 <div
                   className="absolute inset-0 pointer-events-none"
@@ -2509,12 +2659,12 @@
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     {!investPerf.isBounded && investPerf.overallYieldApr > 0 && (
                       <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 whitespace-nowrap">
-                        生息年化 {investPerf.overallYieldApr}%
+                        平均年利率 {investPerf.overallYieldApr}%
                       </span>
                     )}
                     {investPerf.isBounded && (
                       <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-white/[0.08] text-zinc-300 border border-white/10 whitespace-nowrap">
-                        {investPerf.realizedItems.length} 筆結算
+                        {statementPerf.count} 份結單 · {investPerf.realizedItems.length} 筆結算
                       </span>
                     )}
                     {investPerf.hiddenCounted > 0 && (
@@ -2525,7 +2675,7 @@
                   </div>
                 </div>
 
-                {/* Compact 2-Column Pure Investment Metrics (Time-Scope Aware!) */}
+                {/* Compact 2-Column Pure Investment Metrics */}
                 {investPerf.isBounded ? (
                   <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
                     <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
@@ -2539,7 +2689,7 @@
                       />
                     </div>
                     <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
-                      <div className="text-[10.5px] text-zinc-400">期內股息與定存息</div>
+                      <div className="text-[10.5px] text-zinc-400">期內股息及利息</div>
                       <FullMoney
                         amount={investPerf.dividendIntBase}
                         currency={baseCur}
@@ -2563,7 +2713,7 @@
                     </div>
                     <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
                       <div className="text-[10.5px] text-zinc-400">
-                        {investPerf.expectedTermIntBase > 0 ? '在途定存／美債息' : '已實現及累計收息'}
+                        {investPerf.expectedTermIntBase > 0 ? '預計到期利息' : '已實現及累計收息'}
                       </div>
                       <FullMoney
                         amount={investPerf.expectedTermIntBase > 0 ? investPerf.expectedTermIntBase : investPerf.realizedTotalBase}
@@ -2582,140 +2732,170 @@
                 onChange={setInvSubView}
                 options={[
                   { value: 'ALLOC', label: '總覽' },
-                  { value: 'LADDER', label: `梯隊 (${investPerf.totalTermCount})` },
+                  { value: 'LADDER', label: `定期債 (${investPerf.totalTermCount})` },
                   { value: 'POLICY', label: `保單 (${investPerf.totalPolicyCount})` },
-                  { value: 'REALIZED', label: `結算 (${investPerf.realizedItems.length})` }
+                  { value: 'REALIZED', label: `業績 (${statementPerf.count})` }
                 ]}
               />
 
-              {/* SUB-VIEW 3.1: PASSIVE CASHFLOW + LIQUIDITY TIERS + PURE INVESTMENT RISK */}
+              {/* SUB-VIEW 3.1: OVERVIEW (All-Time Live Forecast vs Bounded Period Activity Summary) */}
               {invSubView === 'ALLOC' && (
                 <div className="space-y-3">
-                  {/* Passive Cashflow Summary Card (Demand High-Yield + FDs + T-Bills) */}
-                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13.5px] font-semibold text-white">被動現金流預測</span>
-                      <span className="text-[11px] text-emerald-400 font-semibold tabular-nums whitespace-nowrap">
-                        加權年化 {investPerf.overallYieldApr}%
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                        <div className="text-[10.5px] text-zinc-400">預估每年利息</div>
-                        <FullMoney amount={investPerf.totalPassiveAnnualBase} currency={baseCur} showPlus={investPerf.totalPassiveAnnualBase > 0} size="md" className="font-bold text-emerald-400 block mt-1" />
+                  {/* Passive Cashflow Forecast (Only shown in ALL or Current Year) */}
+                  {investPerf.isCurrentYearOrAll && (
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-semibold text-white">被動現金流預測</span>
+                        <span className="text-[11px] text-emerald-400 font-semibold tabular-nums whitespace-nowrap">
+                          加權年利率 {investPerf.overallYieldApr}%
+                        </span>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                        <div className="text-[10.5px] text-zinc-400">折合每月平均</div>
-                        <FullMoney amount={investPerf.totalPassiveMonthlyBase} currency={baseCur} showPlus={investPerf.totalPassiveMonthlyBase > 0} size="md" className="font-bold text-white block mt-1" />
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                          <div className="text-[10.5px] text-zinc-400">預估每年利息</div>
+                          <FullMoney amount={investPerf.totalPassiveAnnualBase} currency={baseCur} showPlus={investPerf.totalPassiveAnnualBase > 0} size="md" className="font-bold text-emerald-400 block mt-1" />
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                          <div className="text-[10.5px] text-zinc-400">折合每月平均</div>
+                          <FullMoney amount={investPerf.totalPassiveMonthlyBase} currency={baseCur} showPlus={investPerf.totalPassiveMonthlyBase > 0} size="md" className="font-bold text-white block mt-1" />
+                        </div>
+                      </div>
+
+                      <div className="divide-y divide-white/[0.06] text-[12px] pt-0.5">
+                        {investPerf.demandSources.map((ds, i) => (
+                          <div key={`ds_${i}`} className="py-2 flex items-center justify-between gap-2">
+                            <span className="text-zinc-300 truncate">{ds.label}</span>
+                            <span className="text-right shrink-0">
+                              <FullMoney amount={ds.annualBase} currency={baseCur} showPlus size="sm" className="font-semibold text-emerald-400" />
+                              <span className="text-[10px] text-zinc-500 ml-1">/年</span>
+                            </span>
+                          </div>
+                        ))}
+                        {investPerf.estTermAnnualInterestBase > 0 && (
+                          <div className="py-2 flex items-center justify-between gap-2">
+                            <span className="text-zinc-300 truncate">定期及債券（加權 {investPerf.weightedApr}%）</span>
+                            <span className="text-right shrink-0">
+                              <FullMoney amount={investPerf.estTermAnnualInterestBase} currency={baseCur} showPlus size="sm" className="font-semibold text-amber-300" />
+                              <span className="text-[10px] text-zinc-500 ml-1">/年</span>
+                            </span>
+                          </div>
+                        )}
+                        {investPerf.ilasSummary.cumDivBase > 0 && (
+                          <div className="py-2 flex items-center justify-between gap-2">
+                            <span className="text-zinc-300 truncate">投資相連保單累計派息（詳見保單頁）</span>
+                            <FullMoney amount={investPerf.ilasSummary.cumDivBase} currency={baseCur} showPlus size="sm" className="font-semibold text-violet-300 shrink-0" />
+                          </div>
+                        )}
                       </div>
                     </div>
+                  )}
 
-                    <div className="divide-y divide-white/[0.06] text-[12px] pt-0.5">
-                      {investPerf.demandSources.map((ds, i) => (
-                        <div key={`ds_${i}`} className="py-2 flex items-center justify-between gap-2">
-                          <span className="text-zinc-300 truncate">{ds.label}</span>
-                          <span className="text-right shrink-0">
-                            <FullMoney amount={ds.annualBase} currency={baseCur} showPlus size="sm" className="font-semibold text-emerald-400" />
-                            <span className="text-[10px] text-zinc-500 ml-1">/年</span>
+                  {/* Bounded Period Activity Breakdown (Shown for 2025 / 2026 / Custom) */}
+                  {investPerf.isBounded && (
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-semibold text-white">{invWindow.label} 投資活動摘要</span>
+                        <span className="text-[11px] text-zinc-500 tabular-nums">{invWindow.start} 至 {invWindow.end}</span>
+                      </div>
+                      <div className="divide-y divide-white/[0.06] text-[12px]">
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-zinc-300">期內持有定期及債券（{investPerf.totalTermCount} 筆）</span>
+                          <FullMoney amount={investPerf.lowRiskValBase} currency={baseCur} size="sm" className="font-semibold text-amber-300 shrink-0" />
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-zinc-300">期內持有股票及 ETF</span>
+                          <FullMoney amount={investPerf.equityValBase} currency={baseCur} size="sm" className="font-semibold text-emerald-400 shrink-0" />
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-zinc-300">期內累計手續費及稅費</span>
+                          <FullMoney amount={-investPerf.totalFeesBase} currency={baseCur} size="sm" className="font-semibold text-zinc-300 shrink-0" />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Asset Liquidity Distribution (Shown in ALL Scope) */}
+                  {!investPerf.isBounded && (
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-semibold text-white">資金流動性分佈</span>
+                        <span className="text-[10.5px] text-zinc-500">含活期及保單</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex gap-[1.5px]">
+                        {investPerf.liqInstantPct > 0 && <div className="h-full bg-emerald-400" style={{ width: `${investPerf.liqInstantPct}%` }} />}
+                        {investPerf.liqShortPct > 0 && <div className="h-full bg-sky-400" style={{ width: `${investPerf.liqShortPct}%` }} />}
+                        {investPerf.liqLongPct > 0 && <div className="h-full bg-violet-400" style={{ width: `${investPerf.liqLongPct}%` }} />}
+                      </div>
+                      <div className="divide-y divide-white/[0.06] text-[12px]">
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" /> 即時流動（銀包活期）
+                          </span>
+                          <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                            <FullMoney amount={investPerf.liqInstantBase} currency={baseCur} size="sm" className="font-semibold text-white" />
+                            <span className="text-[10.5px] text-zinc-400">{investPerf.liqInstantPct}%</span>
                           </span>
                         </div>
-                      ))}
-                      {investPerf.estTermAnnualInterestBase > 0 && (
                         <div className="py-2 flex items-center justify-between gap-2">
-                          <span className="text-zinc-300 truncate">定存／美債（加權 {investPerf.weightedApr}%）</span>
-                          <span className="text-right shrink-0">
-                            <FullMoney amount={investPerf.estTermAnnualInterestBase} currency={baseCur} showPlus size="sm" className="font-semibold text-amber-300" />
-                            <span className="text-[10px] text-zinc-500 ml-1">/年</span>
+                          <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                            <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" /> 短期可變現（90天內定存／股票）
+                          </span>
+                          <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                            <FullMoney amount={investPerf.liqShortBase} currency={baseCur} size="sm" className="font-semibold text-white" />
+                            <span className="text-[10.5px] text-zinc-400">{investPerf.liqShortPct}%</span>
                           </span>
                         </div>
-                      )}
-                      {investPerf.ilasSummary.cumDivBase > 0 && (
                         <div className="py-2 flex items-center justify-between gap-2">
-                          <span className="text-zinc-300 truncate">投連保單累計派息（詳見保單頁）</span>
-                          <FullMoney amount={investPerf.ilasSummary.cumDivBase} currency={baseCur} showPlus size="sm" className="font-semibold text-violet-300 shrink-0" />
+                          <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                            <span className="w-2 h-2 rounded-full bg-violet-400 shrink-0" /> 中長期鎖定（長定期／保單）
+                          </span>
+                          <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                            <FullMoney amount={investPerf.liqLongBase} currency={baseCur} size="sm" className="font-semibold text-white" />
+                            <span className="text-[10.5px] text-zinc-400">{investPerf.liqLongPct}%</span>
+                          </span>
                         </div>
-                      )}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Asset Liquidity Tiers */}
+                  {/* Pure Investment Asset Class Breakdown */}
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13.5px] font-semibold text-white">整體資金流動性分層</span>
-                      <span className="text-[10.5px] text-zinc-500">含活期與保單</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex gap-[1.5px]">
-                      {investPerf.liqInstantPct > 0 && <div className="h-full bg-emerald-400" style={{ width: `${investPerf.liqInstantPct}%` }} />}
-                      {investPerf.liqShortPct > 0 && <div className="h-full bg-sky-400" style={{ width: `${investPerf.liqShortPct}%` }} />}
-                      {investPerf.liqLongPct > 0 && <div className="h-full bg-violet-400" style={{ width: `${investPerf.liqLongPct}%` }} />}
-                    </div>
-                    <div className="divide-y divide-white/[0.06] text-[12px]">
-                      <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" /> 即時流動（銀包活期）
-                        </span>
-                        <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                          <FullMoney amount={investPerf.liqInstantBase} currency={baseCur} size="sm" className="font-semibold text-white" />
-                          <span className="text-[10.5px] text-zinc-400">{investPerf.liqInstantPct}%</span>
-                        </span>
-                      </div>
-                      <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                          <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" /> 短期變現（90天內定存／股ETF）
-                        </span>
-                        <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                          <FullMoney amount={investPerf.liqShortBase} currency={baseCur} size="sm" className="font-semibold text-white" />
-                          <span className="text-[10.5px] text-zinc-400">{investPerf.liqShortPct}%</span>
-                        </span>
-                      </div>
-                      <div className="py-2 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                          <span className="w-2 h-2 rounded-full bg-violet-400 shrink-0" /> 中長期鎖定（長定期／保單）
-                        </span>
-                        <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                          <FullMoney amount={investPerf.liqLongBase} currency={baseCur} size="sm" className="font-semibold text-white" />
-                          <span className="text-[10.5px] text-zinc-400">{investPerf.liqLongPct}%</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Pure Investment Risk Allocation (FD/T-Bill vs Equity) */}
-                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13.5px] font-semibold text-white">純投資風險結構</span>
+                      <span className="text-[13.5px] font-semibold text-white">資產類別分佈</span>
                       <span className="text-[11px] text-zinc-500 tabular-nums">
-                        低風險 {investPerf.lowRiskPct}% · 權益 {investPerf.equityPct}%
+                        定期債 {investPerf.lowRiskPct}% · 股票 {investPerf.equityPct}%
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                        <div className="text-[10.5px] text-zinc-400">定期 / 美債</div>
+                        <div className="text-[10.5px] text-zinc-400">定期及債券</div>
                         <FullMoney amount={investPerf.lowRiskValBase} currency={baseCur} size="md" className="font-bold text-amber-300 block mt-1" />
                       </div>
                       <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                        <div className="text-[10.5px] text-zinc-400">股票 / ETF</div>
+                        <div className="text-[10.5px] text-zinc-400">股票及 ETF</div>
                         <FullMoney amount={investPerf.equityValBase} currency={baseCur} size="md" className="font-bold text-emerald-400 block mt-1" />
                       </div>
                     </div>
-                    <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between text-[12px]">
-                      <span className="text-zinc-400">純投資帳面未實現損益</span>
-                      <FullMoney
-                        amount={investPerf.unrealizedBase}
-                        currency={baseCur}
-                        showPlus={investPerf.unrealizedBase > 0}
-                        size="sm"
-                        className={`font-bold ${investPerf.unrealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
-                      />
-                    </div>
+                    {!investPerf.isBounded && (
+                      <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between text-[12px]">
+                        <span className="text-zinc-400">純投資帳面未實現損益</span>
+                        <FullMoney
+                          amount={investPerf.unrealizedBase}
+                          currency={baseCur}
+                          showPlus={investPerf.unrealizedBase > 0}
+                          size="sm"
+                          className={`font-bold ${investPerf.unrealizedBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  {/* Pure Investment Top Holdings Concentration (With Clear Bank Names, Zero Policy Noise!) */}
+                  {/* Top Holdings Share (Filtered by Period!) */}
                   {investPerf.topHoldings.length > 0 && (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-white">純投資持倉集中度（前 3 佔 {investPerf.top3Weight}%）</span>
+                        <span className="text-[13px] font-semibold text-white">主要持倉佔比（前 3 佔 {investPerf.top3Weight}%）</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${investPerf.concentrationStatus.cls}`}>
                           {investPerf.concentrationStatus.label}
                         </span>
@@ -2743,35 +2923,39 @@
                 </div>
               )}
 
-              {/* SUB-VIEW 3.2: MATURITY LADDER (FD & T-Bill Schedule with Clear Bank Names) */}
+              {/* SUB-VIEW 3.2: TERM DEPOSITS & BONDS MATURITY SCHEDULE (Time-Scoped!) */}
               {invSubView === 'LADDER' && (
                 <div className="space-y-3">
                   {investPerf.totalTermCount === 0 ? (
-                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] py-10 text-center text-[12.5px] text-zinc-500">
-                      尚無生效中的定期存款或美國國債
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] py-10 px-4 text-center text-[12.5px] text-zinc-500">
+                      {investPerf.isBounded
+                        ? `${invWindow.label} 內暫無開立、持有或到期的定期存款及債券`
+                        : '尚無生效中的定期存款或美國國債'}
                     </div>
                   ) : (
                     <>
                       <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2">
                         <div className="flex items-center justify-between text-[13px]">
-                          <span className="font-semibold text-white">到期梯隊總覽 ({investPerf.totalTermCount} 筆)</span>
+                          <span className="font-semibold text-white">
+                            {investPerf.isBounded ? `${invWindow.label} 定期及債券總覽` : '定期及債券到期排期'} ({investPerf.totalTermCount} 筆)
+                          </span>
                           <span className="text-[11px] text-amber-300 font-semibold tabular-nums">
                             加權 {investPerf.weightedApr}%
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                            <div className="text-[10.5px] text-zinc-400">總在途本金</div>
+                            <div className="text-[10.5px] text-zinc-400">{investPerf.isBounded ? '期內涉及本金' : '現有本金總計'}</div>
                             <FullMoney amount={investPerf.lowRiskCostBase} currency={baseCur} size="md" className="font-bold text-white block mt-0.5" />
                           </div>
                           <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                            <div className="text-[10.5px] text-zinc-400">預計總到期息</div>
+                            <div className="text-[10.5px] text-zinc-400">預計／實收總利息</div>
                             <FullMoney amount={investPerf.expectedTermIntBase} currency={baseCur} showPlus size="md" className="font-bold text-emerald-400 block mt-0.5" />
                           </div>
                         </div>
                       </div>
 
-                      {investPerf.ladderBuckets.filter((b) => b.items.length > 0).map((b) => (
+                      {investPerf.termBuckets.filter((b) => b.items.length > 0).map((b) => (
                         <div key={b.id} className="rounded-2xl bg-[#111114] border border-white/[0.08] overflow-hidden">
                           <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 text-[12.5px] font-bold text-white">
@@ -2784,9 +2968,18 @@
                             {b.items.map((it) => (
                               <div key={it.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px] tabular-nums">
                                 <div className="min-w-0">
-                                  <div className="font-semibold text-white truncate">{it.label}</div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-white break-words">{it.label}</span>
+                                    {it.statusTag && (
+                                      <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[9.5px] font-semibold text-zinc-300 shrink-0">
+                                        {it.statusTag}
+                                      </span>
+                                    )}
+                                  </div>
                                   <div className="text-[10.5px] text-zinc-400 mt-0.5">
-                                    {it.maturityDate} ({it.isMatured ? '已到期' : `${it.remainingDays}天`}) · {it.apr}%
+                                    {it.startDate !== '-' ? `${it.startDate} 起 · ` : ''}
+                                    {it.isClosed ? `結清 ${it.maturityDate}` : `到期 ${it.maturityDate} (${it.isMatured ? '已到期' : `${it.remainingDays}天`})`}
+                                    {it.apr > 0 ? ` · ${it.apr}%` : ''}
                                   </div>
                                 </div>
                                 <div className="text-right shrink-0">
@@ -2805,20 +2998,27 @@
                 </div>
               )}
 
-              {/* SUB-VIEW 3.3: DEDICATED POLICY ANALYTICS (ILAS Fund Policies vs Traditional Savings Policies) */}
+              {/* SUB-VIEW 3.3: DEDICATED POLICY ANALYTICS (Time-Scoped, ILAS vs Savings) */}
               {invSubView === 'POLICY' && (
                 <div className="space-y-3">
+                  {investPerf.isBounded && investPerf.periodPolicyContribCount > 0 && (
+                    <div className="rounded-2xl bg-[#111114] border border-violet-400/25 px-3.5 py-3 flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="text-violet-200 font-semibold">{invWindow.label} 期內保單供款 ({investPerf.periodPolicyContribCount} 筆)</span>
+                      <FullMoney amount={investPerf.periodPolicyContribBase} currency={baseCur} size="sm" className="font-bold text-white shrink-0" />
+                    </div>
+                  )}
+
                   {investPerf.totalPolicyCount === 0 && investPerf.closedPolicies.length === 0 ? (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] py-10 text-center text-[12.5px] text-zinc-500">
-                      尚未建立任何儲蓄或投資保單
+                      {investPerf.isBounded ? `${invWindow.label} 內暫無生效保單` : '尚未建立任何儲蓄或投資保單'}
                     </div>
                   ) : (
                     <>
-                      {/* Section A: Investment-Linked Policies (ILAS: AIA 您想, 宏利傲峰) */}
+                      {/* Section A: Investment-Linked Policies */}
                       {investPerf.ilasSummary.count > 0 && (
                         <div className="rounded-2xl bg-[#111114] border border-violet-400/25 p-3.5 space-y-3">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13.5px] font-bold text-white">投連基金保單 ({investPerf.ilasSummary.count} 份)</span>
+                            <span className="text-[13.5px] font-bold text-white">投資相連保單 ({investPerf.ilasSummary.count} 份)</span>
                             <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums ${
                               investPerf.ilasSummary.roiPct >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                             }`}>
@@ -2863,7 +3063,6 @@
                             )}
                           </div>
 
-                          {/* Individual ILAS Policy Breakdown */}
                           <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
                             {investPerf.ilasSummary.items.map((p) => (
                               <div key={p.id} className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06] space-y-1 text-[12px] tabular-nums">
@@ -2883,7 +3082,7 @@
                         </div>
                       )}
 
-                      {/* Section B: Traditional Savings Policies (Isolated — Never Distorts Fund/Stock ROI!) */}
+                      {/* Section B: Traditional Savings Policies */}
                       {investPerf.savingsSummary.count > 0 && (
                         <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                           <div className="flex items-center justify-between gap-2">
@@ -2949,57 +3148,253 @@
                 </div>
               )}
 
-              {/* SUB-VIEW 3.4: PURE INVESTMENT CONCENTRATION, SNAPSHOT TREND & REALIZED SETTLEMENTS */}
+              {/* SUB-VIEW 3.4: PERIOD STATEMENT PERFORMANCE + ALL STATEMENTS + REALIZED SETTLEMENTS */}
               {invSubView === 'REALIZED' && (
                 <div className="space-y-3">
-                  {/* Snapshot Net Value Trend (Strictly Filtered by Selected Time Scope!) */}
-                  {filteredSnapshots.length >= 2 && (
-                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13.5px] font-semibold text-white">歷史結單總值走勢（含保單）</span>
-                        <span className="text-[11px] text-zinc-500 shrink-0">{filteredSnapshots.length} 期紀錄</span>
+                  {/* 1. Period Statement Performance Summary Card */}
+                  <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13.5px] font-semibold text-white">{invWindow.label} 結單業績分析</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 ${
+                        statementPerf.canCompute
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-white/[0.08] text-zinc-400'
+                      }`}>
+                        {statementPerf.canCompute
+                          ? `共 ${statementPerf.count} 份結單`
+                          : (statementPerf.count === 1 ? '無法計算' : '暫無結單')}
+                      </span>
+                    </div>
+
+                    {statementPerf.count === 0 ? (
+                      <div className="py-4 text-center text-[12px] text-zinc-500">
+                        {invWindow.label} 內尚未同步任何券商或保單結單。
                       </div>
-                      <SnapshotTrendChart snapshots={filteredSnapshots} baseCurrency={baseCur} isLight={isLight} />
+                    ) : !statementPerf.canCompute ? (
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 space-y-1">
+                        <div className="text-[12.5px] font-bold text-amber-300">
+                          無法計算期內業績變動（期內僅有 1 份結單）
+                        </div>
+                        <div className="text-[11px] text-zinc-400 leading-relaxed">
+                          計算期內市值與損益變動至少需要 2 份不同日期的結單紀錄；下方仍為你完整列出該份結單之全部資訊。
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="text-[11px] text-zinc-400 tabular-nums">
+                          對比區間：{statementPerf.firstSnap.date} ➔ {statementPerf.lastSnap.date}（含保單及全部投資）
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                            <div className="text-[10.5px] text-zinc-400">期內淨損益變動</div>
+                            <FullMoney
+                              amount={statementPerf.pnlDelta}
+                              currency={baseCur}
+                              showPlus={statementPerf.pnlDelta !== 0}
+                              size="md"
+                              className={`font-bold block mt-0.5 ${statementPerf.pnlDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                            />
+                            {statementPerf.pnlDeltaPct != null && (
+                              <div className={`text-[10.5px] font-semibold tabular-nums mt-0.5 ${statementPerf.pnlDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {statementPerf.pnlDeltaPct >= 0 ? '+' : ''}{statementPerf.pnlDeltaPct}%
+                              </div>
+                            )}
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                            <div className="text-[10.5px] text-zinc-400">期內總市值變動</div>
+                            <FullMoney
+                              amount={statementPerf.valDelta}
+                              currency={baseCur}
+                              showPlus={statementPerf.valDelta !== 0}
+                              size="md"
+                              className={`font-bold block mt-0.5 ${statementPerf.valDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                            />
+                            {statementPerf.valDeltaPct != null && (
+                              <div className="text-[10.5px] text-zinc-400 tabular-nums mt-0.5">
+                                {statementPerf.valDeltaPct >= 0 ? '+' : ''}{statementPerf.valDeltaPct}%
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="divide-y divide-white/[0.06] text-[12px] tabular-nums">
+                          <div className="py-1.5 flex items-center justify-between gap-2">
+                            <span className="text-zinc-400">期初總值 ({statementPerf.firstSnap.date})</span>
+                            <FullMoney amount={statementPerf.firstSnap.totalValueBase} currency={baseCur} size="sm" className="text-zinc-300 font-semibold" />
+                          </div>
+                          <div className="py-1.5 flex items-center justify-between gap-2">
+                            <span className="text-zinc-400">期末總值 ({statementPerf.lastSnap.date})</span>
+                            <FullMoney amount={statementPerf.lastSnap.totalValueBase} currency={baseCur} size="sm" className="text-white font-bold" />
+                          </div>
+                          <div className="py-1.5 flex items-center justify-between gap-2">
+                            <span className="text-zinc-400">期內投入本金變動</span>
+                            <FullMoney amount={statementPerf.priDelta} currency={baseCur} showPlus={statementPerf.priDelta !== 0} size="sm" className="text-sky-300 font-semibold" />
+                          </div>
+                        </div>
+
+                        <SnapshotTrendChart snapshots={statementPerf.list} baseCurrency={baseCur} isLight={isLight} />
+                      </>
+                    )}
+                  </div>
+
+                  {/* 2. Complete List of ALL Statements in Selected Period (Zero Truncation, Every Statement Shown!) */}
+                  {statementPerf.list.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="px-1 flex items-center justify-between text-[12px]">
+                        <span className="font-semibold text-zinc-300">期內全部結單明細 ({statementPerf.list.length} 份)</span>
+                        <span className="text-[11px] text-zinc-500">按日期由新至舊</span>
+                      </div>
+
+                      {statementPerf.list.map((sn) => {
+                        const isOpen = Boolean(expandedSnapMap[sn.id]);
+                        const itemsList = Array.isArray(sn.items) ? sn.items : [];
+                        const ps = sn.periodSummary || null;
+                        const cashList = Array.isArray(sn.cashBalances) ? sn.cashBalances : [];
+                        const sourceLabel = sn.source === 'POLICY_SYNC' ? '保單結單' : (sn.broker || '券商結單');
+
+                        return (
+                          <div key={sn.id} className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                            {/* Un-Truncated Multi-Line Title + Source Badge */}
+                            <div className="space-y-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="text-[13.5px] font-bold text-white leading-snug break-words flex-1 min-w-0">
+                                  {sn.label}
+                                </div>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 whitespace-nowrap ${
+                                  sn.source === 'POLICY_SYNC'
+                                    ? 'bg-violet-500/20 text-violet-300'
+                                    : 'bg-sky-500/20 text-sky-300'
+                                }`}>
+                                  {sourceLabel}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-zinc-400 tabular-nums">
+                                結單日期：{sn.date}
+                                {sn.periodStart && sn.periodEnd ? `（涵蓋 ${sn.periodStart} 至 ${sn.periodEnd}）` : ''}
+                              </div>
+                            </div>
+
+                            {/* Total Portfolio Snapshot Value & PnL */}
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                                <div className="text-[10.5px] text-zinc-400">結單日總市值</div>
+                                <FullMoney amount={sn.totalValueBase} currency={sn.baseCurrency || baseCur} size="md" className="font-bold text-white block mt-0.5" />
+                              </div>
+                              <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
+                                <div className="text-[10.5px] text-zinc-400">結單日累計損益</div>
+                                <FullMoney
+                                  amount={sn.totalPnlBase}
+                                  currency={sn.baseCurrency || baseCur}
+                                  showPlus
+                                  size="md"
+                                  className={`font-bold block mt-0.5 ${(sn.totalPnlBase || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Broker Period Summary Metrics (TWR, Dividends, Realized PnL, Commissions, Interest) */}
+                            {ps && (
+                              <div className="p-2.5 rounded-xl bg-black/35 border border-white/[0.06] space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-zinc-300">結單期內業績指標</span>
+                                  {ps.twrPct != null && (
+                                    <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 ${
+                                      ps.twrPct >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                                    }`}>
+                                      時間加權回報 {ps.twrPct >= 0 ? '+' : ''}{ps.twrPct}%
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-2 gap-2 text-[11.5px]">
+                                  {(ps.netDividends || []).map((d, i) => (
+                                    <div key={`nd_${i}`} className="p-2 rounded-lg bg-black/40">
+                                      <div className="text-[10px] text-zinc-400">期內淨股息</div>
+                                      <FullMoney amount={d.net} currency={d.currency} showPlus size="sm" className="text-emerald-400 font-bold block mt-0.5" />
+                                    </div>
+                                  ))}
+                                  {(ps.realizedPnl || []).map((r, i) => (
+                                    <div key={`rp_${i}`} className="p-2 rounded-lg bg-black/40">
+                                      <div className="text-[10px] text-zinc-400">結單已實現損益</div>
+                                      <FullMoney amount={r.amount} currency={r.currency} showPlus size="sm" className={`font-bold block mt-0.5 ${r.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'}`} />
+                                    </div>
+                                  ))}
+                                  {(ps.commissions || []).map((c, i) => (
+                                    <div key={`cm_${i}`} className="p-2 rounded-lg bg-black/40">
+                                      <div className="text-[10px] text-zinc-400">期內佣金</div>
+                                      <FullMoney amount={c.amount} currency={c.currency} size="sm" className="text-zinc-300 font-bold block mt-0.5" />
+                                    </div>
+                                  ))}
+                                  {(ps.brokerInterest || []).length > 0 && (
+                                    <div className="p-2 rounded-lg bg-black/40">
+                                      <div className="text-[10px] text-zinc-400">經紀商利息</div>
+                                      <div className="text-[11.5px] text-amber-300 font-bold tabular-nums mt-0.5 break-words">
+                                        {ps.brokerInterest.map((bi) => Store.formatMoney(bi.amount, bi.currency)).join(' ＋ ')}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Ending Cash Balances inside Statement */}
+                            {cashList.length > 0 && (
+                              <div className="px-2.5 py-2 rounded-xl bg-black/35 border border-white/[0.06] flex items-center justify-between gap-2 text-[11.5px] flex-wrap">
+                                <span className="text-zinc-400">結單期末現金</span>
+                                <span className="font-semibold text-zinc-200 tabular-nums">
+                                  {cashList.map((cb) => Store.formatMoney(cb.amount, cb.currency)).join(' · ')}
+                                </span>
+                              </div>
+                            )}
+
+                            {sn.note && (
+                              <div className="text-[11px] text-zinc-400 leading-relaxed break-words">
+                                {sn.note}
+                              </div>
+                            )}
+
+                            {/* Expandable Complete Holdings Snapshot */}
+                            {itemsList.length > 0 && (
+                              <div className="pt-1 border-t border-white/[0.06]">
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedSnapMap((prev) => Object.assign({}, prev, { [sn.id]: !isOpen }))}
+                                  className="w-full py-1.5 flex items-center justify-between text-[11.5px] font-semibold text-sky-300"
+                                >
+                                  <span>{isOpen ? '收起該期持倉明細' : `檢視該期全部持倉 (${itemsList.length} 項)`}</span>
+                                  <Icon name="chevronDown" size={13} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                                </button>
+                                {isOpen && (
+                                  <div className="mt-1.5 rounded-xl bg-black/40 border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden">
+                                    {itemsList.map((it, idx) => (
+                                      <div key={`${it.id || idx}`} className="px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                                        <div className="min-w-0">
+                                          <div className="text-white font-medium break-words">
+                                            {it.ticker && !String(it.name || '').includes(it.ticker) ? `${it.ticker} · ${it.name}` : it.name}
+                                          </div>
+                                          <div className="text-[10px] text-zinc-500">
+                                            成本 {Store.formatMoney(it.principal, it.currency)}
+                                            {it.shares ? ` · ${it.shares} 股` : ''}
+                                          </div>
+                                        </div>
+                                        <FullMoney amount={it.currentValue} currency={it.currency} size="sm" className="font-bold text-white shrink-0" />
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
-
-
-                  {/* Latest Broker Statement Summary (IBKR TWR / Dividends / Commissions) */}
-                  {latestSnap && latestSnap.periodSummary && (
-                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-white truncate">{latestSnap.label}</span>
-                        {latestSnap.periodSummary.twrPct != null && (
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0 ${
-                            latestSnap.periodSummary.twrPct >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
-                          }`}>
-                            TWR {latestSnap.periodSummary.twrPct >= 0 ? '+' : ''}{latestSnap.periodSummary.twrPct}%
-                          </span>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(latestSnap.periodSummary.netDividends || []).map((d, i) => (
-                          <div key={`nd_${i}`} className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                            <div className="text-[10.5px] text-zinc-400">期內淨股息</div>
-                            <FullMoney amount={d.net} currency={d.currency} showPlus size="sm" className="text-emerald-300 font-bold block mt-0.5" />
-                          </div>
-                        ))}
-                        {(latestSnap.periodSummary.realizedPnl || []).map((r, i) => (
-                          <div key={`rp_${i}`} className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                            <div className="text-[10.5px] text-zinc-400">結單已實現</div>
-                            <FullMoney amount={r.amount} currency={r.currency} showPlus size="sm" className={`font-bold block mt-0.5 ${r.amount >= 0 ? 'text-emerald-300' : 'text-rose-300'}`} />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Pure Investment PnL Contribution (Current Active Holdings — Shown in ALL Scope) */}
+                  {/* 3. Pure Investment PnL Contribution (Current Active Holdings — Shown in ALL Scope) */}
                   {!investPerf.isBounded && investPerf.contribList.length > 0 && (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[13px] font-semibold text-white">股/ETF 與美債盈虧貢獻 ({baseCur})</span>
+                        <span className="text-[13px] font-semibold text-white">股票及美債盈虧貢獻 ({baseCur})</span>
                         <span className="text-[10.5px] text-zinc-500">不含保單</span>
                       </div>
                       <div className="space-y-2.5">
@@ -3025,11 +3420,11 @@
                     </div>
                   )}
 
-                  {/* Historical Realized Settlements & Win Rate */}
+                  {/* 4. Realized Settlements & Win Rate in Selected Period */}
                   {investPerf.realizedItems.length > 0 && (
                     <div className="grid grid-cols-2 gap-2">
                       <div className="p-3 rounded-2xl bg-[#111114] border border-white/[0.08]">
-                        <div className="text-[10.5px] text-zinc-400">區間已實現總淨額</div>
+                        <div className="text-[10.5px] text-zinc-400">期內已實現總淨額</div>
                         <FullMoney
                           amount={investPerf.realizedTotalBase}
                           currency={baseCur}
@@ -3039,7 +3434,7 @@
                         />
                       </div>
                       <div className="p-3 rounded-2xl bg-[#111114] border border-white/[0.08]">
-                        <div className="text-[10.5px] text-zinc-400">結算正報酬筆數</div>
+                        <div className="text-[10.5px] text-zinc-400">獲利結算筆數</div>
                         <div className="text-[15px] font-bold text-white tabular-nums mt-1">
                           {investPerf.winCount} / {investPerf.realizedItems.length} 筆
                           {investPerf.winRate != null && (
@@ -3051,9 +3446,13 @@
                   )}
 
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] overflow-hidden">
+                    <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center justify-between text-[12px]">
+                      <span className="font-semibold text-white">已實現平倉及收息紀錄</span>
+                      <span className="text-zinc-500 tabular-nums">{investPerf.realizedItems.length} 筆</span>
+                    </div>
                     {investPerf.realizedItems.length === 0 ? (
                       <div className="py-8 text-center text-[12.5px] text-zinc-500">
-                        此區間尚無已實現平倉、收息或結算紀錄
+                        {invWindow.label} 內尚無已實現平倉、收息或結算紀錄
                       </div>
                     ) : (
                       <div className="divide-y divide-white/[0.06]">
@@ -3061,7 +3460,7 @@
                           <div key={it.id} className="px-3.5 py-3 flex items-center justify-between gap-2.5">
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[13px] font-semibold text-zinc-200 truncate">{it.title}</span>
+                                <span className="text-[13px] font-semibold text-zinc-200 break-words">{it.title}</span>
                                 <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold shrink-0 ${it.badgeCls}`}>
                                   {it.badge}
                                 </span>
