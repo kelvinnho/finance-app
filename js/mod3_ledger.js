@@ -896,14 +896,16 @@
               </div>
             )}
 
-            {/* Contextual Status Strips */}
+            {/* Contextual Status Strips (Compact Non-Truncating) */}
             {isCardSelected && (
-              <div className="px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center justify-between gap-2 text-[12.5px]">
-                <span className="text-zinc-400 truncate">
-                  刷 <strong className="text-zinc-100">{fromOpt ? fromOpt.shortLabel : ''}</strong> ➔ 歸屬 <strong className="text-zinc-100">{selectedPoolObj ? selectedPoolObj.name : ''}</strong>
+              <div className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center justify-between gap-2 text-[11.5px]">
+                <span className="text-zinc-400 truncate min-w-0">
+                  <strong className="text-zinc-100">{fromOpt ? fromOpt.shortLabel : ''}</strong>
+                  {' · '}
+                  <strong className="text-zinc-100">{selectedPoolObj ? selectedPoolObj.name : ''}</strong>
                 </span>
                 <span className={`font-semibold whitespace-nowrap shrink-0 ${settlementAccLabel ? 'text-emerald-300' : 'text-zinc-500'}`}>
-                  {settlementAccLabel ? `${settlementAccLabel}找數` : '未綁定找數戶'}
+                  {settlementAccLabel ? `${settlementAccLabel.replace(/\s*\([^)]+\)$/, '')}找數` : '未綁找數戶'}
                 </span>
               </div>
             )}
@@ -952,23 +954,23 @@
             )}
           </div>
 
-          {/* Docked Unified Amount & Account Strip (Flush Above Keypad) */}
-          <div className="pt-3">
-            <div className="h-[68px] rounded-2xl bg-[#16161B] border border-white/[0.12] flex items-stretch overflow-hidden shadow-lg">
+          {/* Docked Unified Amount & Account Strip (Spacious Amount Field — Zero Truncation) */}
+          <div className="pt-2.5">
+            <div className="h-[64px] rounded-2xl bg-[#16161B] border border-white/[0.12] flex items-stretch overflow-hidden shadow-lg">
               {txType !== 'TRANSFER' && (
                 <button
                   type="button"
                   onClick={() => openAccountPanel()}
-                  className="min-w-[116px] max-w-[148px] px-3 flex flex-col justify-center text-left border-r border-white/[0.1] active:opacity-80 transition shrink-0"
+                  className="w-[104px] px-2.5 flex flex-col justify-center text-left border-r border-white/[0.1] active:opacity-80 transition shrink-0"
                   data-card-surface="dark"
                   style={{ background: fromOpt ? fromOpt.bg : '#1E1F24' }}
                 >
-                  <span className="text-[10.5px] text-white/70 leading-none">{accountRoleLabel}</span>
-                  <div className="flex items-center gap-1 mt-1.5 min-w-0">
-                    <span className="text-[14px] font-bold text-white truncate">
+                  <span className="text-[9.5px] text-white/75 leading-none truncate">{accountRoleLabel}</span>
+                  <div className="flex items-center gap-0.5 mt-1.5 min-w-0">
+                    <span className="text-[12.5px] font-bold text-white truncate">
                       {fromOpt ? fromOpt.shortLabel : '選帳戶'}
                     </span>
-                    <span className="text-[11px] text-white/70 shrink-0">▾</span>
+                    <span className="text-[10px] text-white/75 shrink-0">▾</span>
                   </div>
                 </button>
               )}
@@ -976,28 +978,28 @@
               <button
                 type="button"
                 onClick={() => togglePanel('CURRENCY')}
-                className={`px-3 flex flex-col items-center justify-center border-r border-white/[0.08] shrink-0 transition ${
+                className={`px-2 flex flex-col items-center justify-center border-r border-white/[0.08] shrink-0 transition ${
                   panel === 'CURRENCY' ? 'bg-white/15' : 'active:bg-white/10'
                 }`}
               >
-                <span className="text-[13px] font-bold text-zinc-100 leading-none">{currency}</span>
-                <span className="text-[10.5px] text-zinc-400 mt-1 leading-none">{sym} ▾</span>
+                <span className="text-[12px] font-bold text-zinc-100 leading-none">{currency}</span>
+                <span className="text-[9.5px] text-zinc-400 mt-1 leading-none">{sym}▾</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPanel('KEYPAD')}
-                className="flex-1 px-3.5 flex flex-col items-end justify-center min-w-0 text-right"
+                className="flex-1 px-2.5 flex flex-col items-end justify-center min-w-0 text-right overflow-hidden"
               >
-                <div className={`font-bold tabular-nums tracking-tight leading-none truncate w-full ${
-                  expr.length > 11 ? 'text-[22px]' : 'text-[28px]'
+                <div className={`font-bold tabular-nums tracking-tight leading-none whitespace-nowrap w-full text-right ${
+                  expr.length > 11 ? 'text-[16px]' : expr.length > 8 ? 'text-[19px]' : expr.length > 5 ? 'text-[22px]' : 'text-[25px]'
                 } ${
                   (txType === 'INCOME' || txType === 'PAYABLE') ? 'text-emerald-400' : 'text-white'
                 }`}>
                   {expr}
                 </div>
                 {hasOperator && (
-                  <div className="text-[12px] text-emerald-400 tabular-nums leading-none mt-1.5">
+                  <div className="text-[11px] text-emerald-400 tabular-nums leading-none mt-1 whitespace-nowrap">
                     = {sym} {numericAmount.toLocaleString('en-US')}
                   </div>
                 )}
@@ -1012,14 +1014,14 @@
                     handleSave();
                   }
                 }}
-                className={`w-[64px] shrink-0 flex items-center justify-center font-bold text-[22px] active:opacity-80 transition ${
+                className={`w-[48px] shrink-0 flex items-center justify-center font-bold text-[20px] active:opacity-80 transition ${
                   hasOperator
                     ? 'bg-amber-400 text-black'
                     : 'bg-emerald-400 text-black'
                 }`}
                 aria-label={hasOperator ? '計算結果' : '儲存'}
               >
-                {hasOperator ? '=' : <Icon name="check" size={24} strokeWidth={2.6} />}
+                {hasOperator ? '=' : <Icon name="check" size={22} strokeWidth={2.6} />}
               </button>
             </div>
           </div>
@@ -1068,15 +1070,15 @@
             </div>
           )}
 
-          {/* PANEL 2: Split 2-Column Category -> Preset Sub-Categories Selector */}
+          {/* PANEL 2: Split 2-Column Category -> Clean 2-Col Sub-Categories Grid (Height-Matched 292px) */}
           {panel === 'CATEGORY' && (
-            <div className="h-[304px] flex flex-col">
+            <div className="h-[292px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
-                <span className="text-[12px] font-medium text-zinc-400">點擊類別即可套用</span>
+                <span className="text-[11.5px] font-medium text-zinc-400">點選小類別即套用並返回鍵盤</span>
                 <button
                   type="button"
                   onClick={() => setPanel('KEYPAD')}
-                  className="text-[12.5px] font-semibold text-emerald-400"
+                  className="text-[12px] font-semibold text-emerald-400"
                 >
                   返回鍵盤
                 </button>
@@ -1090,21 +1092,21 @@
                         key={cat.id}
                         type="button"
                         onClick={() => handleSelectCategory(cat)}
-                        className={`w-full px-2.5 py-2.5 rounded-xl flex items-center gap-2 text-left transition ${
-                          sel ? 'bg-white text-black font-semibold' : 'text-zinc-300 active:bg-white/10'
+                        className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2 text-left transition ${
+                          sel ? 'bg-white text-black font-semibold shadow-sm' : 'text-zinc-300 active:bg-white/10'
                         }`}
                       >
                         <span className="shrink-0" style={{ color: sel ? '#000000' : cat.color }}>
-                          <Icon name={cat.icon} size={16} />
+                          <Icon name={cat.icon} size={15} />
                         </span>
-                        <span className="text-[13.5px] truncate">{cat.name}</span>
+                        <span className="text-[13px] truncate">{cat.name}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="col-span-7 overflow-y-auto overscroll-contain p-2.5">
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="col-span-7 overflow-y-auto overscroll-contain p-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {activeSubs.map((sub) => {
                       const sel = sub.id === subCategoryId;
                       const overridePool = showPoolForType && sub.defaultPoolId
@@ -1115,18 +1117,18 @@
                           key={sub.id}
                           type="button"
                           onClick={() => handleSelectSubcategory(sub)}
-                          className={`px-3 py-2 rounded-xl text-[13.5px] font-medium border flex items-center gap-1.5 transition ${
+                          className={`px-2.5 py-2.5 rounded-xl text-[13px] font-medium border flex items-center justify-between gap-1 text-left transition min-w-0 ${
                             sel
-                              ? 'bg-emerald-400 text-black border-emerald-300 font-semibold'
+                              ? 'bg-emerald-400 text-black border-emerald-300 font-semibold shadow-sm'
                               : 'bg-black/45 text-zinc-200 border-white/[0.08] active:bg-white/15'
                           }`}
                         >
-                          <span>{sub.name}</span>
+                          <span className="truncate">{sub.name}</span>
                           {overridePool && (
                             <span
-                              className="w-1.5 h-1.5 rounded-full"
-                              style={{ background: sel ? '#000000' : overridePool.color }}
-                              title={`用途：${overridePool.name}`}
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ background: sel ? '#FFFFFF' : overridePool.color }}
+                              title={`獨立用途：${overridePool.name}`}
                             />
                           )}
                         </button>
@@ -1139,7 +1141,7 @@
                         setQuickSubPool('');
                         setQuickSubOpen(true);
                       }}
-                      className="px-3 py-2 rounded-xl text-[13px] text-zinc-400 border border-dashed border-white/20 active:bg-white/10"
+                      className="px-2.5 py-2.5 rounded-xl text-[12.5px] text-zinc-400 border border-dashed border-white/20 active:bg-white/10 text-center"
                     >
                       + 自訂小類
                     </button>
@@ -1151,7 +1153,7 @@
 
           {/* PANEL 3: Separated Multi-Card / Bank-EWallet Account Selector */}
           {panel === 'ACCOUNT' && (
-            <div className="h-[304px] flex flex-col">
+            <div className="h-[292px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between gap-2">
                 {txType === 'TRANSFER' ? (
                   <div className="p-0.5 rounded-xl bg-black/60 border border-white/[0.08] flex gap-0.5">
@@ -1281,7 +1283,7 @@
 
           {/* PANEL 4: Funding Pool Selector */}
           {panel === 'POOL' && showPoolForType && (
-            <div className="h-[304px] flex flex-col">
+            <div className="h-[292px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between gap-2">
                 <span className="text-[12.5px] font-medium text-zinc-400">選擇用途分類</span>
                 <div className="flex items-center gap-2.5">
@@ -1351,7 +1353,7 @@
 
           {/* PANEL 5: Credit Card Billing Bucket Selector */}
           {panel === 'BILLING' && isCardSelected && (
-            <div className="h-[304px] flex flex-col">
+            <div className="h-[292px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">
                   {selectedCardObj ? `${selectedCardObj.name} · 每月 ${selectedCardObj.statementDay || 15} 日截數` : '帳期歸分'}
@@ -1415,7 +1417,7 @@
 
           {/* PANEL 6: Currency Picker */}
           {panel === 'CURRENCY' && (
-            <div className="h-[304px] flex flex-col">
+            <div className="h-[292px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">選擇交易幣種</span>
                 <button type="button" onClick={() => setPanel('KEYPAD')} className="text-[12.5px] font-semibold text-emerald-400">
@@ -1451,7 +1453,7 @@
 
           {/* PANEL 7: Date & Time Quick Picker */}
           {panel === 'DATETIME' && (
-            <div className="h-[304px] flex flex-col">
+            <div className="h-[292px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">交易日期與時間</span>
                 <button type="button" onClick={() => setPanel('KEYPAD')} className="text-[12.5px] font-semibold text-emerald-400">
@@ -1527,7 +1529,7 @@
 
           {/* PANEL 8: Note / Custom Title / Counterparty */}
           {panel === 'NOTE' && (
-            <div className="h-[304px] flex flex-col">
+            <div className="h-[292px] flex flex-col">
               <div className="shrink-0 px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between">
                 <span className="text-[12.5px] font-medium text-zinc-400">
                   {txType === 'RECEIVABLE' || txType === 'PAYABLE' ? '對象與備註' : '備註與自訂標題'}
@@ -2658,7 +2660,7 @@
 
   // ---- Main Ledger View ----
   function LedgerView({ state, onEditTx, showToast }) {
-    const { Icon, BottomSheet, NumericInput, useConfirm } = window.WealthUI;
+    const { Icon, BottomSheet, NumericInput, useConfirm, useHorizontalSwipe } = window.WealthUI;
     const { confirmDeductions } = useConfirm();
     const Store = window.WealthStore;
 
@@ -2832,6 +2834,11 @@
       setSelectedDate(null);
       setScrollSyncedDate(null);
     };
+
+    const ledgerSwipeHandlers = useHorizontalSwipe(
+      () => { if (!searchQuery.trim() && !filterPendingLoans) shiftMonth(1); },
+      () => { if (!searchQuery.trim() && !filterPendingLoans) shiftMonth(-1); }
+    );
 
     const getAccountLabel = (tx) => {
       if (tx.accountKind === 'CARD') {
@@ -3106,6 +3113,7 @@
         <div
           ref={listScrollRef}
           onScroll={handleListScroll}
+          {...ledgerSwipeHandlers}
           className="flex-1 min-h-0 overflow-y-auto app-scroll-main pt-3 pb-6"
         >
         {groupedByDate.length === 0 ? (

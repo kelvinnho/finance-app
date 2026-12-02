@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 6 r3 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 6 r4 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -393,9 +393,12 @@
     return (
       <div className="space-y-2">
         {activeSnap && (
-          <div className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.07] flex items-center justify-between gap-2 text-[11.5px]">
-            <span className="text-zinc-300 truncate">{activeSnap.label} ({activeSnap.date})</span>
-            <FullMoney amount={activeSnap.totalValueBase} currency={baseCurrency} size="sm" className="text-emerald-300 font-bold shrink-0" />
+          <div className="px-3 py-2 rounded-xl bg-black/45 border border-white/[0.07] space-y-0.5 text-[11.5px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-zinc-200 font-medium truncate">{activeSnap.label}</span>
+              <FullMoney amount={activeSnap.totalValueBase} currency={baseCurrency} size="sm" className="text-emerald-300 font-bold shrink-0" />
+            </div>
+            <div className="text-[10.5px] text-zinc-500 tabular-nums">{activeSnap.date}</div>
           </div>
         )}
 
@@ -512,24 +515,34 @@
     const subSwipeHandlers = useHorizontalSwipe(
       useCallback(() => {
         if (reportTab === 'CASHFLOW') {
-          setCfSubView((c) => CF_SUBS[Math.min(CF_SUBS.length - 1, CF_SUBS.indexOf(c) + 1)]);
+          const idx = CF_SUBS.indexOf(cfSubView);
+          if (idx < CF_SUBS.length - 1) setCfSubView(CF_SUBS[idx + 1]);
+          else { setReportTab('NETWORTH'); setNwSubView(NW_SUBS[0]); }
         } else if (reportTab === 'NETWORTH') {
-          setNwSubView((c) => NW_SUBS[Math.min(NW_SUBS.length - 1, NW_SUBS.indexOf(c) + 1)]);
+          const idx = NW_SUBS.indexOf(nwSubView);
+          if (idx < NW_SUBS.length - 1) setNwSubView(NW_SUBS[idx + 1]);
+          else { setReportTab('INVEST'); setInvSubView(INV_SUBS[0]); }
         } else {
-          setInvSubView((c) => INV_SUBS[Math.min(INV_SUBS.length - 1, INV_SUBS.indexOf(c) + 1)]);
+          const idx = INV_SUBS.indexOf(invSubView);
+          if (idx < INV_SUBS.length - 1) setInvSubView(INV_SUBS[idx + 1]);
         }
         scrollBodyTop();
-      }, [reportTab]),
+      }, [reportTab, cfSubView, nwSubView, invSubView]),
       useCallback(() => {
         if (reportTab === 'CASHFLOW') {
-          setCfSubView((c) => CF_SUBS[Math.max(0, CF_SUBS.indexOf(c) - 1)]);
+          const idx = CF_SUBS.indexOf(cfSubView);
+          if (idx > 0) setCfSubView(CF_SUBS[idx - 1]);
         } else if (reportTab === 'NETWORTH') {
-          setNwSubView((c) => NW_SUBS[Math.max(0, NW_SUBS.indexOf(c) - 1)]);
+          const idx = NW_SUBS.indexOf(nwSubView);
+          if (idx > 0) setNwSubView(NW_SUBS[idx - 1]);
+          else { setReportTab('CASHFLOW'); setCfSubView(CF_SUBS[CF_SUBS.length - 1]); }
         } else {
-          setInvSubView((c) => INV_SUBS[Math.max(0, INV_SUBS.indexOf(c) - 1)]);
+          const idx = INV_SUBS.indexOf(invSubView);
+          if (idx > 0) setInvSubView(INV_SUBS[idx - 1]);
+          else { setReportTab('NETWORTH'); setNwSubView(NW_SUBS[NW_SUBS.length - 1]); }
         }
         scrollBodyTop();
-      }, [reportTab])
+      }, [reportTab, cfSubView, nwSubView, invSubView])
     );
 
     const openRangeSheet = (target) => {
@@ -1586,7 +1599,13 @@
       };
     }, [state, invWindow, baseCur, metrics.walletTotal]);
 
-    const latestSnap = (state.wealthSnapshots || [])[0] || null;
+    const filteredSnapshots = useMemo(() => {
+      const all = state.wealthSnapshots || [];
+      if (!invWindow.bounded) return all;
+      return all.filter((sn) => sn && sn.date && sn.date >= invWindow.start && sn.date <= invWindow.end);
+    }, [state.wealthSnapshots, invWindow]);
+
+    const latestSnap = filteredSnapshots[0] || null;
     const cfSavingsBadge = formatSavingsBadge(cashflowData.inc, cashflowData.net, cashflowData.savingsRate);
 
     return (
@@ -2488,9 +2507,14 @@
                     />
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    {investPerf.overallYieldApr > 0 && (
+                    {!investPerf.isBounded && investPerf.overallYieldApr > 0 && (
                       <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 whitespace-nowrap">
                         生息年化 {investPerf.overallYieldApr}%
+                      </span>
+                    )}
+                    {investPerf.isBounded && (
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-white/[0.08] text-zinc-300 border border-white/10 whitespace-nowrap">
+                        {investPerf.realizedItems.length} 筆結算
                       </span>
                     )}
                     {investPerf.hiddenCounted > 0 && (
@@ -2501,31 +2525,56 @@
                   </div>
                 </div>
 
-                {/* Compact 2-Column Pure Investment Metrics */}
-                <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
-                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10.5px] text-zinc-400">預估月均被動利息</div>
-                    <FullMoney
-                      amount={investPerf.totalPassiveMonthlyBase}
-                      currency={baseCur}
-                      showPlus={investPerf.totalPassiveMonthlyBase > 0}
-                      size="md"
-                      className="font-bold text-emerald-400 block mt-0.5"
-                    />
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
-                    <div className="text-[10.5px] text-zinc-400">
-                      {investPerf.expectedTermIntBase > 0 ? '在途定存／美債息' : '已實現及累計收息'}
+                {/* Compact 2-Column Pure Investment Metrics (Time-Scope Aware!) */}
+                {investPerf.isBounded ? (
+                  <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
+                    <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                      <div className="text-[10.5px] text-zinc-400">期內已實現買賣損益</div>
+                      <FullMoney
+                        amount={investPerf.realizedCapBase}
+                        currency={baseCur}
+                        showPlus={investPerf.realizedCapBase !== 0}
+                        size="md"
+                        className={`font-bold block mt-0.5 ${investPerf.realizedCapBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                      />
                     </div>
-                    <FullMoney
-                      amount={investPerf.expectedTermIntBase > 0 ? investPerf.expectedTermIntBase : investPerf.realizedTotalBase}
-                      currency={baseCur}
-                      showPlus
-                      size="md"
-                      className="font-bold text-amber-300 block mt-0.5"
-                    />
+                    <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                      <div className="text-[10.5px] text-zinc-400">期內股息與定存息</div>
+                      <FullMoney
+                        amount={investPerf.dividendIntBase}
+                        currency={baseCur}
+                        showPlus={investPerf.dividendIntBase > 0}
+                        size="md"
+                        className="font-bold text-amber-300 block mt-0.5"
+                      />
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="relative grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
+                    <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                      <div className="text-[10.5px] text-zinc-400">預估月均被動利息</div>
+                      <FullMoney
+                        amount={investPerf.totalPassiveMonthlyBase}
+                        currency={baseCur}
+                        showPlus={investPerf.totalPassiveMonthlyBase > 0}
+                        size="md"
+                        className="font-bold text-emerald-400 block mt-0.5"
+                      />
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+                      <div className="text-[10.5px] text-zinc-400">
+                        {investPerf.expectedTermIntBase > 0 ? '在途定存／美債息' : '已實現及累計收息'}
+                      </div>
+                      <FullMoney
+                        amount={investPerf.expectedTermIntBase > 0 ? investPerf.expectedTermIntBase : investPerf.realizedTotalBase}
+                        currency={baseCur}
+                        showPlus
+                        size="md"
+                        className="font-bold text-amber-300 block mt-0.5"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <SubViewPills
@@ -2661,6 +2710,36 @@
                       />
                     </div>
                   </div>
+
+                  {/* Pure Investment Top Holdings Concentration (With Clear Bank Names, Zero Policy Noise!) */}
+                  {investPerf.topHoldings.length > 0 && (
+                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-white">純投資持倉集中度（前 3 佔 {investPerf.top3Weight}%）</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${investPerf.concentrationStatus.cls}`}>
+                          {investPerf.concentrationStatus.label}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {investPerf.topHoldings.map((h, i) => (
+                          <div key={h.id} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums">
+                              <span className="text-zinc-200 font-medium truncate">
+                                {i + 1}. {h.label}
+                              </span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                <FullMoney amount={h.valBase} currency={baseCur} size="sm" className="text-zinc-300" />
+                                <span className="text-white font-bold">{h.weightPct}%</span>
+                              </span>
+                            </div>
+                            <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                              <div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(2, h.weightPct)}%` }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2873,46 +2952,18 @@
               {/* SUB-VIEW 3.4: PURE INVESTMENT CONCENTRATION, SNAPSHOT TREND & REALIZED SETTLEMENTS */}
               {invSubView === 'REALIZED' && (
                 <div className="space-y-3">
-                  {/* Snapshot Net Value Trend */}
-                  {(state.wealthSnapshots || []).length >= 2 && (
+                  {/* Snapshot Net Value Trend (Strictly Filtered by Selected Time Scope!) */}
+                  {filteredSnapshots.length >= 2 && (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[13.5px] font-semibold text-white">歷史結單市值走勢</span>
-                        <span className="text-[11px] text-zinc-500">{state.wealthSnapshots.length} 期紀錄</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-semibold text-white">歷史結單總值走勢（含保單）</span>
+                        <span className="text-[11px] text-zinc-500 shrink-0">{filteredSnapshots.length} 期紀錄</span>
                       </div>
-                      <SnapshotTrendChart snapshots={state.wealthSnapshots} baseCurrency={baseCur} isLight={isLight} />
+                      <SnapshotTrendChart snapshots={filteredSnapshots} baseCurrency={baseCur} isLight={isLight} />
                     </div>
                   )}
 
-                  {/* Pure Investment Top Holdings Concentration (With Clear Bank Names, Zero Policy Noise!) */}
-                  {investPerf.topHoldings.length > 0 && (
-                    <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-white">純投資持倉集中度（前 3 佔 {investPerf.top3Weight}%）</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${investPerf.concentrationStatus.cls}`}>
-                          {investPerf.concentrationStatus.label}
-                        </span>
-                      </div>
-                      <div className="space-y-2">
-                        {investPerf.topHoldings.map((h, i) => (
-                          <div key={h.id} className="space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums">
-                              <span className="text-zinc-200 font-medium truncate">
-                                {i + 1}. {h.label}
-                              </span>
-                              <span className="flex items-center gap-1.5 shrink-0">
-                                <FullMoney amount={h.valBase} currency={baseCur} size="sm" className="text-zinc-300" />
-                                <span className="text-white font-bold">{h.weightPct}%</span>
-                              </span>
-                            </div>
-                            <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
-                              <div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(2, h.weightPct)}%` }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+
 
                   {/* Latest Broker Statement Summary (IBKR TWR / Dividends / Commissions) */}
                   {latestSnap && latestSnap.periodSummary && (
@@ -2944,8 +2995,8 @@
                     </div>
                   )}
 
-                  {/* Pure Investment PnL Contribution (Stocks / ETFs / T-Bills only) */}
-                  {investPerf.contribList.length > 0 && (
+                  {/* Pure Investment PnL Contribution (Current Active Holdings — Shown in ALL Scope) */}
+                  {!investPerf.isBounded && investPerf.contribList.length > 0 && (
                     <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[13px] font-semibold text-white">股/ETF 與美債盈虧貢獻 ({baseCur})</span>

@@ -46,11 +46,18 @@
   }
 
   function CreditCardsView({ state, showToast, onFocusChange, resetSignal }) {
-    const { Icon, BottomSheet, NumericInput, SegmentedControl, useConfirm } = window.WealthUI;
+    const { Icon, BottomSheet, NumericInput, SegmentedControl, useConfirm, useHorizontalSwipe } = window.WealthUI;
     const { confirmDeductions } = useConfirm();
     const Store = window.WealthStore;
 
     const [focusedCardId, setFocusedCardId] = useState(null);
+    const cardDetailSwipeHandlers = useHorizontalSwipe(
+      null,
+      () => {
+        if (flipped) setFlipped(false);
+        else setFocusedCardId(null);
+      }
+    );
     const [flipped, setFlipped] = useState(false);
     const [bucketFilter, setBucketFilter] = useState('BILLED'); // BILLED | UNBILLED | ALL
     const [cardDetailTab, setCardDetailTab] = useState('SETTLE'); // SETTLE | HISTORY
@@ -746,7 +753,7 @@
 
         {/* Mode B: Focused Credit Card Detail + Flagship Transfer-to-Main-Account Flow */}
         {focusedCard && focusedCycle && focusedPlan && (
-          <div className="space-y-4">
+          <div className="space-y-4" {...cardDetailSwipeHandlers}>
             <div className="flex items-center justify-between">
               <button
                 type="button"

@@ -1,4 +1,4 @@
-// mod1_wallet.js · Stage 6 r3
+// mod1_wallet.js · Stage 6 r4
 (function () {
   'use strict';
 
@@ -40,11 +40,18 @@
   }
 
   function WalletView({ state, showToast, onFocusChange, resetSignal, onJumpToWealth }) {
-    const { Icon, BottomSheet, NumericInput, SegmentedControl, useConfirm } = window.WealthUI;
+    const { Icon, BottomSheet, NumericInput, SegmentedControl, useConfirm, useHorizontalSwipe } = window.WealthUI;
     const { confirmDeductions } = useConfirm();
     const Store = window.WealthStore;
 
     const [focusedAccId, setFocusedAccId] = useState(null);
+    const detailSwipeHandlers = useHorizontalSwipe(
+      null,
+      () => {
+        if (flipped) setFlipped(false);
+        else setFocusedAccId(null);
+      }
+    );
     const [selectedBalMap, setSelectedBalMap] = useState({});
     const [flipped, setFlipped] = useState(false);
     const [editingAllocId, setEditingAllocId] = useState(null);
@@ -738,7 +745,7 @@
           const isCardSoftLocked = allocStats.isSoftLocked;
 
           return (
-            <div className="space-y-4">
+            <div className="space-y-4" {...detailSwipeHandlers}>
               <div className="flex items-center justify-between">
                 <button
                   type="button"

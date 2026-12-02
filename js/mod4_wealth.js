@@ -1,4 +1,4 @@
-// mod4_wealth.js · Stage 6 r3
+// mod4_wealth.js · Stage 6 r4
 (function () {
   'use strict';
 
@@ -43,7 +43,50 @@
   ]
 }`;
 
-  const POLICY_AI_PROMPT = `請將我上傳的保險保單結單 PDF（AIA / 宏利等）整理成以下固定 JSON 格式（只輸出 JSON，數值皆為純數字不加千分位）：
+  const UNIFIED_AI_PROMPT = `請分析我上傳的金融結單 PDF，自動判斷屬於「券商／銀行股票結單」或「保險保單結單」，並嚴格按以下最新 JSON 格式（Stage 6 r4）只輸出純 JSON（數值一律為純數字、不加千分位逗號）：
+
+【情況 A：券商／銀行股票結單（IBKR、大豐銀行證券、富途等）】
+{
+  "schema": "wealth-broker-sync-v1",
+  "broker": "Interactive Brokers 或 大豐銀行證券",
+  "accountRef": "帳戶號碼",
+  "baseCurrency": "HKD",
+  "statementDate": "YYYY-MM-DD",
+  "periodStart": "YYYY-MM-DD",
+  "periodEnd": "YYYY-MM-DD",
+  "label": "券商名稱 帳號 (期間)",
+  "cashBalances": [
+    { "currency": "HKD", "amount": 0 },
+    { "currency": "USD", "amount": 0 }
+  ],
+  "positions": [
+    {
+      "ticker": "美股填 VOO / 港股填 00002.HK",
+      "name": "標的名稱",
+      "type": "STOCK_ETF 或 TBILL",
+      "currency": "USD 或 HKD",
+      "shares": 0,
+      "costBasis": 0,
+      "marketValue": 0,
+      "closePrice": 0
+    }
+  ],
+  "closedPositions": [
+    { "ticker": "僅限期末持股=0的完全清倉標的", "name": "名稱", "currency": "USD", "realizedPnl": 0, "closedDate": "YYYY-MM-DD" }
+  ],
+  "periodSummary": {
+    "twrPct": 0,
+    "netDividends": [{ "currency": "USD", "gross": 0, "tax": 0, "net": 0 }],
+    "realizedPnl": [{ "currency": "USD", "amount": 0 }],
+    "commissions": [{ "currency": "USD", "amount": 0 }],
+    "brokerInterest": [{ "currency": "USD", "amount": 0 }]
+  }
+}
+※ 股票結單防呆規則：
+1. 若結單未獨立列示證券現金結餘（如銀行證券日結單），cashBalances 填 [] 以免覆寫銀行活期。
+2. closedPositions 只放「期末持股已歸零」的標的；期內部分減倉但仍持有者只計入 periodSummary.realizedPnl，切勿放入 closedPositions。
+
+【情況 B：保險保單結單（AIA、宏利等，支援單份或多份合併）】
 {
   "schema": "wealth-policy-sync-v1",
   "statementDate": "YYYY-MM-DD",
@@ -53,26 +96,35 @@
       "insurer": "AIA 或 Manulife",
       "policyNo": "保單號碼",
       "name": "保單名稱",
+      "policyKind": "ILAS（投連基金保單）或 SAVINGS（傳統儲蓄保單）",
       "currency": "USD 或 HKD",
+      "startDate": "YYYY-MM-DD",
       "statementDate": "YYYY-MM-DD",
+      "principal": null,
       "accountValue": 0,
       "surrenderValue": 0,
       "fpdaBalance": null,
       "periodPremiumPaid": 0,
       "periodDividends": 0,
-      "dividendTarget": "FPDA",
+      "dividendTarget": "FPDA 或 BANK",
       "periodCharges": 0,
       "nextPremiumAmount": 0,
       "medicalRiderAmount": 0,
+      "savingsEndYear": null,
       "paymentFrequency": "MONTHLY 或 YEARLY",
       "nextDueDate": "YYYY-MM-DD",
+      "note": "重點摘要",
       "subHoldings": [
         { "code": "代號", "name": "基金名稱", "group": "帳戶分類", "units": 0, "unitPrice": 0, "value": 0, "weightPct": 0, "currency": "USD" }
       ]
     }
   ]
 }
-注意：如結單沒有列明現有 FPDA 總結餘，fpdaBalance 填 null（系統會自動把本期 periodDividends 累加進現有 FPDA）；退保價值如無獨立列明則填與 accountValue 相同。`;
+※ 保單結單防呆規則：
+1. policyKind 必填："ILAS"（投連基金保單如 AIA 您想、宏利傲峰）或 "SAVINGS"（傳統儲蓄如 AIA 愛無憂5），供報表分開計算回報。
+2. 如結單未列明開單至今累計本金，principal 填 null（保留 App 既有本金不覆寫）；未列明現有 FPDA 總結餘時 fpdaBalance 填 null（系統會自動將本期 periodDividends 累加至 FPDA）。
+3. 若含純消費醫療附加保障，請獨立拆填入 medicalRiderAmount，並於 savingsEndYear 填入儲蓄主約供滿年份（如 2029）。
+4. 退保價值如無獨立列明則填與 accountValue 相同。`;
 
   function WealthCardAura({ theme }) {
     return (
@@ -92,11 +144,18 @@
   }
 
   function WealthView({ state, showToast, onFocusChange, resetSignal }) {
-    const { Icon, BottomSheet, NumericInput, SegmentedControl } = window.WealthUI;
+    const { Icon, BottomSheet, NumericInput, SegmentedControl, useHorizontalSwipe } = window.WealthUI;
     const Store = window.WealthStore;
 
     const [filterTab, setFilterTab] = useState('ALL'); // ALL | FD | INVEST
     const [focusedInvId, setFocusedInvId] = useState(null);
+    const invDetailSwipeHandlers = useHorizontalSwipe(
+      null,
+      () => {
+        if (flipped) setFlipped(false);
+        else setFocusedInvId(null);
+      }
+    );
     const [flipped, setFlipped] = useState(false);
     const [closedExpanded, setClosedExpanded] = useState(false);
     const [showHiddenClosed, setShowHiddenClosed] = useState(false);
@@ -1079,8 +1138,8 @@
 
     const handleCopyPolicyPrompt = () => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(POLICY_AI_PROMPT).then(() => {
-          showToast('已複製保單 PDF 轉 JSON 專用提示詞');
+        navigator.clipboard.writeText(UNIFIED_AI_PROMPT).then(() => {
+          showToast('已複製最新 AI 結單提示詞（支援股票＋保單）');
         }).catch(() => {
           showToast('複製失敗，請手動展開查看格式');
         });
@@ -1663,7 +1722,7 @@
           const unitPrice = focusedInv.shares && focusedInv.shares > 0 ? Store.round2(m.marketValue / focusedInv.shares) : null;
 
           return (
-            <div className="space-y-4">
+            <div className="space-y-4" {...invDetailSwipeHandlers}>
               <div className="flex items-center justify-between">
                 <button
                   type="button"
@@ -3352,7 +3411,7 @@
                         onClick={handleCopyPolicyPrompt}
                         className="px-2 py-1 rounded-lg bg-violet-500/20 text-violet-200 text-[11px] font-semibold"
                       >
-                        複製保單提示詞
+                        複製 AI 提示詞
                       </button>
                       <button
                         type="button"

@@ -464,9 +464,9 @@
     const onTouchStart = useCallback((e) => {
       if (!e.touches || e.touches.length !== 1) return;
       const target = e.target;
-      if (target && target.closest && target.closest('[data-no-swipe]')) return;
+      if (target && target.closest && target.closest('[data-no-swipe], input, textarea, select')) return;
       const t = e.touches[0];
-      if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
+      if (t.clientX < 20 || t.clientX > window.innerWidth - 20) return;
       startRef.current = { x: t.clientX, y: t.clientY };
     }, []);
 
@@ -476,7 +476,7 @@
       const dx = t.clientX - startRef.current.x;
       const dy = t.clientY - startRef.current.y;
       startRef.current = null;
-      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.35) {
         if (dx < 0 && onSwipeLeft) onSwipeLeft();
         if (dx > 0 && onSwipeRight) onSwipeRight();
       }
@@ -680,7 +680,20 @@
 
   // ---- Portal BottomSheet (z-[60], Never Obstructed by Bottom Nav) ----
   function BottomSheet({ open, title, subtitle, onClose, footer, children, maxHeight = '86dvh' }) {
+    const headerDragRef = useRef(null);
     if (!open) return null;
+
+    const handleHeaderTouchStart = (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      headerDragRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    };
+    const handleHeaderTouchEnd = (e) => {
+      if (!headerDragRef.current || !e.changedTouches || !e.changedTouches.length) return;
+      const dy = e.changedTouches[0].clientY - headerDragRef.current.y;
+      const dx = Math.abs(e.changedTouches[0].clientX - headerDragRef.current.x);
+      headerDragRef.current = null;
+      if (dy > 55 && dy > dx * 1.3) onClose();
+    };
 
     return createPortal(
       <div
@@ -693,8 +706,12 @@
           style={{ maxHeight }}
           className="w-full max-w-[480px] bg-[#141417] border-t border-white/15 rounded-t-[24px] flex flex-col overflow-hidden anim-sheet-up shadow-2xl"
         >
-          {/* Grab Handle + Sticky Header */}
-          <div className="shrink-0 px-5 pt-2.5 pb-3 border-b border-white/[0.08]">
+          {/* Grab Handle + Sticky Header (Swipe Down to Dismiss) */}
+          <div
+            onTouchStart={handleHeaderTouchStart}
+            onTouchEnd={handleHeaderTouchEnd}
+            className="shrink-0 px-5 pt-2.5 pb-3 border-b border-white/[0.08]"
+          >
             <div className="w-9 h-1 rounded-full bg-white/20 mx-auto mb-3" />
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
