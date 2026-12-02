@@ -2209,29 +2209,40 @@
       const fpdaRedeemVal = Math.min(maxFpdaInTarget, Math.max(0, Number(fpdaAmtMap[r.id] || 0)));
       const netCashPay = Math.max(0, Store.round2(grossPolicy - fpdaRedeemVal));
 
+      const toggleSelect = () => {
+        setCheckedMap((p) => Object.assign({}, p, { [r.id]: !checked }));
+      };
+
       return (
         <div
           key={r.id}
-          className={`p-3 rounded-2xl border transition space-y-2.5 ${
+          role="button"
+          tabIndex={0}
+          aria-pressed={checked}
+          onClick={toggleSelect}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              toggleSelect();
+            }
+          }}
+          className={`p-3 rounded-2xl border transition space-y-2.5 cursor-pointer select-none active:scale-[0.99] ${
             checked
-              ? 'bg-[#1B1B23] border-white/20'
+              ? 'bg-[#14251F] border-emerald-400/70 ring-1 ring-emerald-400/35'
               : stInfo.isDone
-              ? 'bg-black/30 border-white/[0.06] opacity-70'
-              : 'bg-black/40 border-white/[0.08] opacity-80'
+              ? 'bg-black/30 border-white/[0.08] opacity-70'
+              : 'bg-black/40 border-white/[0.10]'
           }`}
         >
-          <div className="flex items-start gap-2.5">
-            <button
-              type="button"
-              onClick={() => setCheckedMap((p) => Object.assign({}, p, { [r.id]: !checked }))}
-              className={`w-6 h-6 mt-0.5 rounded-lg border flex items-center justify-center shrink-0 ${
-                checked ? 'bg-emerald-400 border-emerald-400 text-black' : 'border-white/25'
-              }`}
-            >
-              {checked && <Icon name="check" size={14} strokeWidth={2.5} />}
-            </button>
+          <div className="flex items-center gap-2.5">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
+                {checked && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-400 text-black text-[10px] font-bold shrink-0">
+                    <Icon name="check" size={11} strokeWidth={2.8} />
+                    <span>已選</span>
+                  </span>
+                )}
                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${badge.cls}`}>{badge.label}</span>
                 <span className="text-[14px] font-semibold text-white truncate">{r.name}</span>
                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 tabular-nums ${
@@ -2248,25 +2259,27 @@
               </div>
             </div>
             {!isPolicy && (
-              <NumericInput
-                size="sm"
-                value={curAmt}
-                currency={fCur}
-                label={`微調「${r.name}」本次金額`}
-                onChange={(val) => {
-                  setAmountMap((p) => Object.assign({}, p, { [r.id]: val }));
-                  if (isFx) {
-                    const conv = Store.convertBetweenCurrencies(val, fCur, tCur, state);
-                    setSettledMap((p) => Object.assign({}, p, { [r.id]: conv }));
-                  }
-                }}
-                className="!w-[126px] shrink-0"
-              />
+              <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                <NumericInput
+                  size="sm"
+                  value={curAmt}
+                  currency={fCur}
+                  label={`微調「${r.name}」本次金額`}
+                  onChange={(val) => {
+                    setAmountMap((p) => Object.assign({}, p, { [r.id]: val }));
+                    if (isFx) {
+                      const conv = Store.convertBetweenCurrencies(val, fCur, tCur, state);
+                      setSettledMap((p) => Object.assign({}, p, { [r.id]: conv }));
+                    }
+                  }}
+                  className="!w-[132px]"
+                />
+              </div>
             )}
           </div>
 
           {isFx && checked && (
-            <div className="pl-8 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+            <div onClick={(e) => e.stopPropagation()} className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
               <span className="text-[11px] text-amber-300 shrink-0">
                 實收 ({tCur})
               </span>
@@ -2282,7 +2295,7 @@
           )}
 
           {isPolicy && checked && (
-            <div className="pl-8 pt-2 border-t border-white/[0.06] space-y-2.5 text-[11.5px]">
+            <div onClick={(e) => e.stopPropagation()} className="pt-2 border-t border-white/[0.08] space-y-2.5 text-[11.5px]">
               {savingsEnded && (
                 <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-medium">
                   儲蓄主約已於 {r.savingsEndYear} 年供滿，本次僅繳醫療保障。
