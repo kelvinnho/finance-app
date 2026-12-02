@@ -1,4 +1,4 @@
-// mod4_wealth.js · Stage 6 r7
+// mod4_wealth.js · Stage 6 r8
 (function () {
   'use strict';
 
@@ -43,7 +43,7 @@
   ]
 }`;
 
-  const UNIFIED_AI_PROMPT = `請分析我上傳的金融結單 PDF，自動判斷屬於「券商／銀行股票結單」或「保險保單結單」，並嚴格按以下最新 JSON 格式（Stage 6 r7）只輸出純 JSON（數值一律為純數字、不加千分位逗號）：
+  const UNIFIED_AI_PROMPT = `請分析我上傳的金融結單 PDF，自動判斷屬於「券商／銀行股票結單」或「保險保單結單」，並嚴格按以下最新 JSON 格式（Stage 6 r8）只輸出純 JSON（數值一律為純數字、不加千分位逗號）：
 
 【情況 A：券商／銀行股票結單（IBKR、大豐銀行證券、富途等）】
 {
@@ -3618,7 +3618,8 @@
                   <div className="py-10 text-center text-[13px] text-zinc-500">尚無結單同步紀錄</div>
                 ) : (
                   snapList.map((sn, idx) => {
-                    const prev = snapList[idx + 1] || null;
+                    const curGKey = Store.getSnapshotGroupKey(sn);
+                    const prev = snapList.slice(idx + 1).find((p) => Store.getSnapshotGroupKey(p) === curGKey) || null;
                     const delta = prev ? Store.round2(sn.totalValueBase - prev.totalValueBase) : null;
                     const isExp = expandedSnapId === sn.id;
                     return (
@@ -3628,26 +3629,29 @@
                           onClick={() => setExpandedSnapId(isExp ? null : sn.id)}
                           className="w-full p-3.5 text-left space-y-1.5 active:bg-white/[0.04]"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[14px] font-bold text-white truncate">{sn.label}</span>
-                            <span className="text-[11.5px] text-zinc-400 tabular-nums shrink-0">{sn.date}</span>
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-[13.5px] font-bold text-white leading-snug break-words flex-1 min-w-0">{sn.label}</span>
+                            <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">{sn.date}</span>
                           </div>
-                          <div className="flex items-baseline justify-between gap-2 tabular-nums">
-                            <span className="text-[17px] font-bold text-white">
+                          <div className="flex items-baseline justify-between gap-2 flex-wrap tabular-nums">
+                            <span className="text-[15.5px] font-bold text-white whitespace-nowrap">
                               {Store.formatMoney(sn.totalValueBase, sn.baseCurrency)}
                             </span>
-                            <span className={`text-[12px] font-semibold ${sn.totalPnlBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            <span className={`text-[11.5px] font-semibold whitespace-nowrap ${sn.totalPnlBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                               損益 {Store.formatMoney(sn.totalPnlBase, sn.baseCurrency, { showPlus: true })}
                             </span>
                           </div>
-                          {delta != null && (
-                            <div className="text-[11px] text-zinc-400 tabular-nums">
-                              較上期：
-                              <span className={`font-semibold ml-1 ${delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                                {Store.formatMoney(delta, sn.baseCurrency, { showPlus: true })}
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums">
+                            <span>本結單 {(sn.items || []).length} 項</span>
+                            {delta != null && (
+                              <span>
+                                較同戶上期：
+                                <span className={`font-semibold ${delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                                  {Store.formatMoney(delta, sn.baseCurrency, { showPlus: true })}
+                                </span>
                               </span>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </button>
 
                         {isExp && (

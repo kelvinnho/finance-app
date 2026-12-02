@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 6 r7 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 6 r8 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -110,12 +110,12 @@
 
     let sizeCls;
     if (size === 'hero') {
-      sizeCls = len >= 18 ? 'text-[20px]' : len >= 15 ? 'text-[23px]' : 'text-[26px]';
+      sizeCls = len >= 18 ? 'text-[20px]' : len >= 15 ? 'text-[22px]' : 'text-[25px]';
     } else if (size === 'sm') {
-      sizeCls = len >= 16 ? 'text-[11px]' : len >= 13 ? 'text-[12px]' : 'text-[13px]';
+      sizeCls = len >= 16 ? 'text-[10.5px]' : len >= 13 ? 'text-[11.5px]' : 'text-[12.5px]';
     } else {
       // 'md' for 2-col tiles
-      sizeCls = len >= 17 ? 'text-[11.5px]' : len >= 14 ? 'text-[13px]' : 'text-[14.5px]';
+      sizeCls = len >= 17 ? 'text-[11px]' : len >= 14 ? 'text-[12px]' : 'text-[13.5px]';
     }
 
     return (
@@ -408,14 +408,14 @@
             <div className="text-white font-semibold leading-snug break-words">
               {activeSnap.label}
             </div>
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-zinc-400 tabular-nums">
+            <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
+              <span className="text-zinc-400 tabular-nums min-w-0 truncate">
                 {activeSnap.date}{activeSnap.broker ? ` · ${activeSnap.broker}` : ''}
               </span>
-              <span className="flex items-center gap-1.5 shrink-0">
+              <span className="flex items-center gap-1 shrink-0 ml-auto">
                 <FullMoney amount={activeSnap.totalValueBase} currency={baseCurrency} size="sm" className="text-emerald-300 font-bold" />
                 {stepDelta != null && (
-                  <span className={`text-[10.5px] font-semibold tabular-nums ${stepDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  <span className={`text-[10px] font-semibold tabular-nums ${stepDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                     ({stepDelta >= 0 ? '+' : ''}{formatCompactBase(stepDelta)})
                   </span>
                 )}
@@ -535,6 +535,7 @@
     const [detailPool, setDetailPool] = useState(null);
     const [deferredAnnualOpen, setDeferredAnnualOpen] = useState(false);
     const [expandedSnapMap, setExpandedSnapMap] = useState({});
+    const [stmtGroupFilter, setStmtGroupFilter] = useState('ALL');
 
     const presets = useMemo(() => buildPresetRanges(), []);
     const metrics = useMemo(() => Store.getSummaryMetrics(state), [state]);
@@ -1708,25 +1709,50 @@
       };
     }, [state, invWindow, invScope, baseCur, metrics.walletTotal]);
 
-    // Filter & Compute Statement Period Performance (Snapshots within Selected Time Scope)
+    // Filter & Compute Same-Account Statement Period Performance (Snapshots within Selected Time Scope)
     const statementPerf = useMemo(() => {
       const all = (state.wealthSnapshots || []).filter((sn) => sn && sn.date);
       const inPeriod = invWindow.bounded
         ? all.filter((sn) => sn.date >= invWindow.start && sn.date <= invWindow.end)
         : all;
 
-      // Sort newest first for display list
-      const descList = [...inPeriod].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-      // Sort oldest first for period performance math
-      const ascList = [...descList].reverse();
+      const allDesc = [...inPeriod].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
-      if (ascList.length < 2) {
+      // Group statements by same broker/account (or policy group) so performance deltas NEVER mix unrelated accounts
+      const groupMap = new Map();
+      allDesc.forEach((sn) => {
+        const gKey = Store.getSnapshotGroupKey(sn);
+        const gLabel = Store.getSnapshotGroupLabel(sn);
+        if (!groupMap.has(gKey)) {
+          groupMap.set(gKey, { key: gKey, label: gLabel, items: [] });
+        }
+        groupMap.get(gKey).items.push(sn);
+      });
+      const groups = Array.from(groupMap.values());
+      const activeGroupKey = stmtGroupFilter !== 'ALL' && groupMap.has(stmtGroupFilter) ? stmtGroupFilter : 'ALL';
+      const displayList = activeGroupKey === 'ALL' ? allDesc : groupMap.get(activeGroupKey).items;
+
+      // Pick the same-account series eligible for multi-period performance comparison (>= 2 statements)
+      let compareGroup = null;
+      if (activeGroupKey !== 'ALL') {
+        const g = groupMap.get(activeGroupKey);
+        if (g && g.items.length >= 2) compareGroup = g;
+      } else {
+        compareGroup = groups.find((g) => g.items.length >= 2) || null;
+      }
+
+      if (!compareGroup) {
         return {
-          count: descList.length,
+          totalCount: allDesc.length,
+          count: displayList.length,
+          groups,
+          activeGroupKey,
+          compareGroupLabel: activeGroupKey !== 'ALL' && groupMap.has(activeGroupKey) ? groupMap.get(activeGroupKey).label : null,
           canCompute: false,
-          list: descList,
-          firstSnap: ascList[0] || null,
-          lastSnap: ascList[0] || null,
+          list: displayList,
+          compareSeries: [],
+          firstSnap: null,
+          lastSnap: null,
           valDelta: 0,
           valDeltaPct: null,
           priDelta: 0,
@@ -1735,6 +1761,7 @@
         };
       }
 
+      const ascList = [...compareGroup.items].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
       const firstSnap = ascList[0];
       const lastSnap = ascList[ascList.length - 1];
       const v0 = Number(firstSnap.totalValueBase || 0);
@@ -1752,9 +1779,14 @@
       const pnlDeltaPct = avgBase > 0 ? Store.round2((pnlDelta / avgBase) * 100) : null;
 
       return {
-        count: descList.length,
+        totalCount: allDesc.length,
+        count: displayList.length,
+        groups,
+        activeGroupKey,
+        compareGroupLabel: compareGroup.label,
         canCompute: true,
-        list: descList,
+        list: displayList,
+        compareSeries: compareGroup.items,
         firstSnap,
         lastSnap,
         valDelta,
@@ -1763,7 +1795,7 @@
         pnlDelta,
         pnlDeltaPct
       };
-    }, [state.wealthSnapshots, invWindow]);
+    }, [state.wealthSnapshots, invWindow, stmtGroupFilter]);
 
     const cfSavingsBadge = formatSavingsBadge(cashflowData.inc, cashflowData.net, cashflowData.savingsRate);
 
@@ -2474,14 +2506,14 @@
                   className="absolute inset-0 pointer-events-none"
                   style={{ background: 'radial-gradient(circle at 86% 12%, rgba(96,165,250,0.18) 0%, rgba(167,139,250,0.08) 46%, transparent 72%)' }}
                 />
-                <div className="relative flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[11px] text-sky-200/90">總淨資產 ({baseCur})</div>
-                    <FullMoney amount={metrics.totalNetWorth} currency={baseCur} size="hero" className="font-bold text-white tracking-tight block mt-0.5" />
+                <div className="relative space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-sky-200/90 truncate">總淨資產 ({baseCur})</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/10 text-[10.5px] font-semibold text-zinc-300 tabular-nums shrink-0 whitespace-nowrap">
+                      負債率 {balanceSheet.debtRatio}%
+                    </span>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/10 text-[11px] font-semibold text-zinc-300 tabular-nums shrink-0">
-                    負債率 {balanceSheet.debtRatio}%
-                  </span>
+                  <FullMoney amount={metrics.totalNetWorth} currency={baseCur} size="hero" className="font-bold text-white tracking-tight block" />
                 </div>
 
                 <div className="relative space-y-1.5">
@@ -2646,38 +2678,38 @@
                   className="absolute inset-0 pointer-events-none"
                   style={{ background: 'radial-gradient(circle at 90% 10%, rgba(251,191,36,0.16) 0%, rgba(52,211,153,0.10) 48%, transparent 72%)' }}
                 />
-                <div className="relative flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[11px] text-amber-200/90">
+                <div className="relative space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-amber-200/90 truncate min-w-0">
                       {investPerf.isBounded
                         ? `${invWindow.label} 純投資已實現回報 (${baseCur})`
                         : `純投資總值 · 不含保單 (${baseCur})`}
-                    </div>
+                    </span>
+                    {!investPerf.isBounded && investPerf.overallYieldApr > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 whitespace-nowrap shrink-0">
+                        平均年利率 {investPerf.overallYieldApr}%
+                      </span>
+                    )}
+                    {investPerf.isBounded && (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums bg-white/[0.08] text-zinc-300 border border-white/10 whitespace-nowrap shrink-0">
+                        {statementPerf.totalCount} 份結單 · {investPerf.realizedItems.length} 筆結算
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
                     <FullMoney
                       amount={investPerf.isBounded ? investPerf.grandReturnBase : investPerf.activeValBase}
                       currency={baseCur}
                       showPlus={investPerf.isBounded}
                       size="hero"
-                      className={`font-bold tracking-tight block mt-0.5 ${
+                      className={`font-bold tracking-tight block ${
                         investPerf.isBounded
                           ? (investPerf.grandReturnBase >= 0 ? 'text-emerald-400' : 'text-rose-400')
                           : 'text-white'
                       }`}
                     />
-                  </div>
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    {!investPerf.isBounded && investPerf.overallYieldApr > 0 && (
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 whitespace-nowrap">
-                        平均年利率 {investPerf.overallYieldApr}%
-                      </span>
-                    )}
-                    {investPerf.isBounded && (
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-white/[0.08] text-zinc-300 border border-white/10 whitespace-nowrap">
-                        {statementPerf.count} 份結單 · {investPerf.realizedItems.length} 筆結算
-                      </span>
-                    )}
                     {investPerf.hiddenCounted > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-[9.5px] font-semibold text-violet-200">
+                      <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-[9.5px] font-semibold text-violet-200 whitespace-nowrap shrink-0">
                         含 {investPerf.hiddenCounted} 筆已隱藏
                       </span>
                     )}
@@ -2743,7 +2775,7 @@
                   { value: 'ALLOC', label: '總覽' },
                   { value: 'LADDER', label: `定期債 (${investPerf.totalTermCount})` },
                   { value: 'POLICY', label: `保單 (${investPerf.totalPolicyCount})` },
-                  { value: 'REALIZED', label: `業績 (${statementPerf.count})` }
+                  { value: 'REALIZED', label: `業績 (${statementPerf.totalCount})` }
                 ]}
               />
 
@@ -3157,41 +3189,79 @@
                 </div>
               )}
 
-              {/* SUB-VIEW 3.4: PERIOD STATEMENT PERFORMANCE + ALL STATEMENTS + REALIZED SETTLEMENTS */}
+              {/* SUB-VIEW 3.4: SAME-ACCOUNT STATEMENT PERFORMANCE + STATEMENT-ONLY CARDS + REALIZED SETTLEMENTS */}
               {invSubView === 'REALIZED' && (
                 <div className="space-y-3">
-                  {/* 1. Period Statement Performance Summary Card */}
+                  {/* Account Filter Chips (When Multiple Brokers / Policies Exist) */}
+                  {statementPerf.groups.length > 1 && (
+                    <div data-no-swipe="true" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setStmtGroupFilter('ALL')}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border whitespace-nowrap shrink-0 transition ${
+                          statementPerf.activeGroupKey === 'ALL'
+                            ? 'bg-white text-black border-white'
+                            : 'bg-[#141417] text-zinc-400 border-white/[0.08]'
+                        }`}
+                      >
+                        全部結單 ({statementPerf.totalCount})
+                      </button>
+                      {statementPerf.groups.map((g) => {
+                        const sel = statementPerf.activeGroupKey === g.key;
+                        return (
+                          <button
+                            key={g.key}
+                            type="button"
+                            onClick={() => setStmtGroupFilter(g.key)}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border whitespace-nowrap shrink-0 transition ${
+                              sel
+                                ? 'bg-white text-black border-white'
+                                : 'bg-[#141417] text-zinc-400 border-white/[0.08]'
+                            }`}
+                          >
+                            {g.label} ({g.items.length})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* 1. Same-Account Period Statement Performance Summary Card */}
                   <div className="rounded-2xl bg-[#111114] border border-white/[0.08] p-3.5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13.5px] font-semibold text-white">{invWindow.label} 結單業績分析</span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 ${
+                      <span className="text-[13.5px] font-semibold text-white truncate">
+                        {invWindow.label} 結單業績對比
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
                         statementPerf.canCompute
                           ? 'bg-emerald-500/20 text-emerald-300'
                           : 'bg-white/[0.08] text-zinc-400'
                       }`}>
                         {statementPerf.canCompute
-                          ? `共 ${statementPerf.count} 份結單`
-                          : (statementPerf.count === 1 ? '無法計算' : '暫無結單')}
+                          ? `${statementPerf.compareSeries.length} 期對比`
+                          : (statementPerf.totalCount > 0 ? '單期結單' : '暫無結單')}
                       </span>
                     </div>
 
-                    {statementPerf.count === 0 ? (
+                    {statementPerf.totalCount === 0 ? (
                       <div className="py-4 text-center text-[12px] text-zinc-500">
                         {invWindow.label} 內尚未同步任何券商或保單結單。
                       </div>
                     ) : !statementPerf.canCompute ? (
                       <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 space-y-1">
-                        <div className="text-[12.5px] font-bold text-amber-300">
-                          無法計算期內業績變動（期內僅有 1 份結單）
+                        <div className="text-[12px] font-bold text-amber-300">
+                          {statementPerf.compareGroupLabel
+                            ? `「${statementPerf.compareGroupLabel}」期內目前僅有 1 份結單`
+                            : '各券商／保單期內目前各自僅有 1 份結單'}
                         </div>
                         <div className="text-[11px] text-zinc-400 leading-relaxed">
-                          計算期內市值與損益變動至少需要 2 份不同日期的結單紀錄；下方仍為你完整列出該份結單之全部資訊。
+                          不同帳戶的結單不會混合比較；待同一帳戶匯入第 2 期結單後即自動計算該帳戶期內變動，下方已按結單獨立列出各份內容。
                         </div>
                       </div>
                     ) : (
                       <>
                         <div className="text-[11px] text-zinc-400 tabular-nums">
-                          對比區間：{statementPerf.firstSnap.date} ➔ {statementPerf.lastSnap.date}（含保單及全部投資）
+                          {statementPerf.compareGroupLabel} · {statementPerf.firstSnap.date} ➔ {statementPerf.lastSnap.date}
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
@@ -3211,7 +3281,7 @@
                             )}
                           </div>
                           <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                            <div className="text-[10.5px] text-zinc-400">期內總市值變動</div>
+                            <div className="text-[10.5px] text-zinc-400">期內持倉市值變動</div>
                             <FullMoney
                               amount={statementPerf.valDelta}
                               currency={baseCur}
@@ -3229,11 +3299,11 @@
 
                         <div className="divide-y divide-white/[0.06] text-[12px] tabular-nums">
                           <div className="py-1.5 flex items-center justify-between gap-2">
-                            <span className="text-zinc-400">期初總值 ({statementPerf.firstSnap.date})</span>
+                            <span className="text-zinc-400">期初市值 ({statementPerf.firstSnap.date})</span>
                             <FullMoney amount={statementPerf.firstSnap.totalValueBase} currency={baseCur} size="sm" className="text-zinc-300 font-semibold" />
                           </div>
                           <div className="py-1.5 flex items-center justify-between gap-2">
-                            <span className="text-zinc-400">期末總值 ({statementPerf.lastSnap.date})</span>
+                            <span className="text-zinc-400">期末市值 ({statementPerf.lastSnap.date})</span>
                             <FullMoney amount={statementPerf.lastSnap.totalValueBase} currency={baseCur} size="sm" className="text-white font-bold" />
                           </div>
                           <div className="py-1.5 flex items-center justify-between gap-2">
@@ -3242,22 +3312,23 @@
                           </div>
                         </div>
 
-                        <SnapshotTrendChart snapshots={statementPerf.list} baseCurrency={baseCur} isLight={isLight} />
+                        <SnapshotTrendChart snapshots={statementPerf.compareSeries} baseCurrency={baseCur} isLight={isLight} />
                       </>
                     )}
                   </div>
 
-                  {/* 2. Complete List of ALL Statements in Selected Period (Zero Truncation, Every Statement Shown!) */}
+                  {/* 2. Individual Statement Cards (Strictly Showing ONLY Each Statement's Own Contents!) */}
                   {statementPerf.list.length > 0 && (
                     <div className="space-y-2.5">
                       <div className="px-1 flex items-center justify-between text-[12px]">
-                        <span className="font-semibold text-zinc-300">期內全部結單明細 ({statementPerf.list.length} 份)</span>
+                        <span className="font-semibold text-zinc-300">各份結單內容 ({statementPerf.list.length} 份)</span>
                         <span className="text-[11px] text-zinc-500">按日期由新至舊</span>
                       </div>
 
                       {statementPerf.list.map((sn) => {
                         const isOpen = Boolean(expandedSnapMap[sn.id]);
                         const itemsList = Array.isArray(sn.items) ? sn.items : [];
+                        const closedList = Array.isArray(sn.closedItems) ? sn.closedItems : [];
                         const ps = sn.periodSummary || null;
                         const cashList = Array.isArray(sn.cashBalances) ? sn.cashBalances : [];
                         const sourceLabel = sn.source === 'POLICY_SYNC' ? '保單結單' : (sn.broker || '券商結單');
@@ -3284,14 +3355,14 @@
                               </div>
                             </div>
 
-                            {/* Total Portfolio Snapshot Value & PnL */}
+                            {/* Statement-Only Holdings Value & PnL */}
                             <div className="grid grid-cols-2 gap-2">
                               <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                                <div className="text-[10.5px] text-zinc-400">結單日總市值</div>
+                                <div className="text-[10.5px] text-zinc-400">本結單持倉市值</div>
                                 <FullMoney amount={sn.totalValueBase} currency={sn.baseCurrency || baseCur} size="md" className="font-bold text-white block mt-0.5" />
                               </div>
                               <div className="p-2.5 rounded-xl bg-black/45 border border-white/[0.06]">
-                                <div className="text-[10.5px] text-zinc-400">結單日累計損益</div>
+                                <div className="text-[10.5px] text-zinc-400">本結單持倉損益</div>
                                 <FullMoney
                                   amount={sn.totalPnlBase}
                                   currency={sn.baseCurrency || baseCur}
@@ -3337,8 +3408,10 @@
                                   {(ps.brokerInterest || []).length > 0 && (
                                     <div className="p-2 rounded-lg bg-black/40">
                                       <div className="text-[10px] text-zinc-400">經紀商利息</div>
-                                      <div className="text-[11.5px] text-amber-300 font-bold tabular-nums mt-0.5 break-words">
-                                        {ps.brokerInterest.map((bi) => Store.formatMoney(bi.amount, bi.currency)).join(' ＋ ')}
+                                      <div className="mt-0.5 space-y-0.5">
+                                        {ps.brokerInterest.map((bi, biIdx) => (
+                                          <FullMoney key={`bi_${biIdx}`} amount={bi.amount} currency={bi.currency} size="sm" className="text-amber-300 font-bold block" />
+                                        ))}
                                       </div>
                                     </div>
                                   )}
@@ -3362,33 +3435,60 @@
                               </div>
                             )}
 
-                            {/* Expandable Complete Holdings Snapshot */}
-                            {itemsList.length > 0 && (
+                            {/* Expandable Statement-Only Holdings (+ Closed Items If Any) */}
+                            {(itemsList.length > 0 || closedList.length > 0) && (
                               <div className="pt-1 border-t border-white/[0.06]">
                                 <button
                                   type="button"
                                   onClick={() => setExpandedSnapMap((prev) => Object.assign({}, prev, { [sn.id]: !isOpen }))}
                                   className="w-full py-1.5 flex items-center justify-between text-[11.5px] font-semibold text-sky-300"
                                 >
-                                  <span>{isOpen ? '收起該期持倉明細' : `檢視該期全部持倉 (${itemsList.length} 項)`}</span>
+                                  <span>
+                                    {isOpen
+                                      ? '收起本結單明細'
+                                      : `檢視本結單持倉 (${itemsList.length} 項${closedList.length > 0 ? ` · 平倉 ${closedList.length}` : ''})`}
+                                  </span>
                                   <Icon name="chevronDown" size={13} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                                 </button>
                                 {isOpen && (
-                                  <div className="mt-1.5 rounded-xl bg-black/40 border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden">
-                                    {itemsList.map((it, idx) => (
-                                      <div key={`${it.id || idx}`} className="px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
-                                        <div className="min-w-0">
-                                          <div className="text-white font-medium break-words">
-                                            {it.ticker && !String(it.name || '').includes(it.ticker) ? `${it.ticker} · ${it.name}` : it.name}
+                                  <div className="mt-1.5 space-y-2">
+                                    {itemsList.length > 0 && (
+                                      <div className="rounded-xl bg-black/40 border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden">
+                                        {itemsList.map((it, idx) => (
+                                          <div key={`${it.id || idx}`} className="px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                                            <div className="min-w-0">
+                                              <div className="text-white font-medium break-words">
+                                                {it.ticker && !String(it.name || '').includes(it.ticker) ? `${it.ticker} · ${it.name}` : it.name}
+                                              </div>
+                                              <div className="text-[10px] text-zinc-500">
+                                                成本 {Store.formatMoney(it.principal, it.currency)}
+                                                {it.shares ? ` · ${it.shares} 股` : ''}
+                                              </div>
+                                            </div>
+                                            <FullMoney amount={it.currentValue} currency={it.currency} size="sm" className="font-bold text-white shrink-0" />
                                           </div>
-                                          <div className="text-[10px] text-zinc-500">
-                                            成本 {Store.formatMoney(it.principal, it.currency)}
-                                            {it.shares ? ` · ${it.shares} 股` : ''}
-                                          </div>
-                                        </div>
-                                        <FullMoney amount={it.currentValue} currency={it.currency} size="sm" className="font-bold text-white shrink-0" />
+                                        ))}
                                       </div>
-                                    ))}
+                                    )}
+                                    {closedList.length > 0 && (
+                                      <div className="rounded-xl bg-black/40 border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden">
+                                        <div className="px-3 py-1.5 text-[10px] font-semibold text-amber-300">本結單已清倉項目</div>
+                                        {closedList.map((cp, idx) => (
+                                          <div key={`cp_${idx}`} className="px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+                                            <span className="text-zinc-300 font-medium truncate">
+                                              {cp.ticker || cp.name}{cp.ticker && cp.name && cp.name !== cp.ticker ? ` · ${cp.name}` : ''}
+                                            </span>
+                                            <FullMoney
+                                              amount={cp.realizedPnl}
+                                              currency={cp.currency}
+                                              showPlus
+                                              size="sm"
+                                              className={`font-bold shrink-0 ${cp.realizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                                            />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>

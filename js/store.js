@@ -1,9 +1,9 @@
-// store.js · Stage 6 r7 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 6 r8 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 6 r7';
+  const APP_VERSION = 'Stage 6 r8';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -1075,6 +1075,66 @@
     };
     if (!next.meta.fxRates || typeof next.meta.fxRates !== 'object') {
       next.meta.fxRates = buildFxMap(base);
+    }
+
+    // Migrate legacy whole-portfolio wealthSnapshots -> statement-scoped items (shows ONLY that statement's contents)
+    if (Array.isArray(next.wealthSnapshots) && next.wealthSnapshots.length > 0) {
+      const invById = new Map();
+      (next.investments || []).forEach((inv) => {
+        if (inv && inv.id) invById.set(inv.id, inv);
+      });
+      next.wealthSnapshots = next.wealthSnapshots.map((sn) => {
+        if (!sn || sn.scope === 'STATEMENT' || !Array.isArray(sn.items) || sn.items.length === 0) {
+          return sn;
+        }
+        const cloneSn = Object.assign({}, sn);
+        if (cloneSn.source === 'BROKER_SYNC') {
+          const brokerName = String(cloneSn.broker || '').trim();
+          let matched = cloneSn.items.filter((it) => {
+            const inv = it && it.id ? invById.get(it.id) : null;
+            if (!inv) return false;
+            if (inv.type === 'FIXED_DEPOSIT' || inv.type === 'INSURANCE') return false;
+            return Boolean(brokerName && String(inv.note || '').includes(brokerName));
+          });
+          if (matched.length === 0) {
+            matched = cloneSn.items.filter((it) => {
+              const inv = it && it.id ? invById.get(it.id) : null;
+              if (inv && (inv.type === 'FIXED_DEPOSIT' || inv.type === 'INSURANCE')) return false;
+              if (it.type === 'FIXED_DEPOSIT' || it.type === 'INSURANCE') return false;
+              return Boolean(inv && inv.lastUpdated === cloneSn.date);
+            });
+          }
+          if (matched.length > 0 && matched.length < cloneSn.items.length) {
+            let pBase = 0;
+            let vBase = 0;
+            matched.forEach((it) => {
+              pBase = round2(pBase + convertToBase(it.principal || 0, it.currency, next));
+              vBase = round2(vBase + convertToBase(it.currentValue != null ? it.currentValue : (it.principal || 0), it.currency, next));
+            });
+            cloneSn.items = matched;
+            cloneSn.totalPrincipalBase = pBase;
+            cloneSn.totalValueBase = vBase;
+            cloneSn.totalPnlBase = round2(vBase - pBase);
+            cloneSn.scope = 'STATEMENT';
+          }
+        } else if (cloneSn.source === 'POLICY_SYNC') {
+          const matchedPol = cloneSn.items.filter((it) => it && it.type === 'INSURANCE');
+          if (matchedPol.length > 0 && matchedPol.length < cloneSn.items.length) {
+            let pBase = 0;
+            let vBase = 0;
+            matchedPol.forEach((it) => {
+              pBase = round2(pBase + convertToBase(it.principal || 0, it.currency, next));
+              vBase = round2(vBase + convertToBase(it.currentValue != null ? it.currentValue : (it.principal || 0), it.currency, next));
+            });
+            cloneSn.items = matchedPol;
+            cloneSn.totalPrincipalBase = pBase;
+            cloneSn.totalValueBase = vBase;
+            cloneSn.totalPnlBase = round2(vBase - pBase);
+          }
+          cloneSn.scope = 'STATEMENT';
+        }
+        return cloneSn;
+      });
     }
     return next;
   }
@@ -2338,6 +2398,22 @@
     return 'ILAS';
   }
 
+  function getSnapshotGroupKey(sn) {
+    if (!sn) return 'STATEMENT';
+    if (sn.source === 'POLICY_SYNC') return 'POLICY_SYNC';
+    const broker = String(sn.broker || sn.source || 'BROKER').trim();
+    const ref = String(sn.accountRef || '').trim();
+    return ref ? `${broker}::${ref}` : broker;
+  }
+
+  function getSnapshotGroupLabel(sn) {
+    if (!sn) return '結單';
+    if (sn.source === 'POLICY_SYNC') return '保單結單';
+    const broker = String(sn.broker || '券商結單').trim();
+    const ref = String(sn.accountRef || '').trim();
+    return ref ? `${broker} ${ref}` : broker;
+  }
+
   function normalizeBrokerInvType(rawType) {
     const t = String(rawType || '').toUpperCase().trim();
     if (t === 'FIXED_DEPOSIT' || t === 'FD' || t === 'DEPOSIT') return 'FIXED_DEPOSIT';
@@ -2878,6 +2954,8 @@
     getAccountLinkedDeposits,
     getInvestmentMetrics,
     inferPolicyKind,
+    getSnapshotGroupKey,
+    getSnapshotGroupLabel,
     checkSufficientBalance,
     getDcaStatus,
     parseBrokerSyncPayload,
@@ -4903,11 +4981,13 @@
       let createdCnt = 0;
       let updatedCnt = 0;
       let closedCnt = 0;
+      const syncedStatementItems = [];
 
       if (syncPositions) {
         (parsed.positions || []).forEach((p) => {
           const existing = findMatchingInvestment(draft.investments, p.ticker, p.name);
           const balId = resolveBrokerBalId(p.currency);
+          let syncedInv;
           if (existing) {
             existing.type = p.type;
             existing.ticker = p.ticker || existing.ticker;
@@ -4922,9 +5002,10 @@
               existing.linkedBalanceId = balId;
             }
             existing.lastUpdated = syncDate;
+            syncedInv = existing;
             updatedCnt++;
           } else {
-            draft.investments.unshift({
+            syncedInv = {
               id: uid('inv'),
               name: p.name,
               ticker: p.ticker,
@@ -4950,9 +5031,20 @@
               dcaHistory: [],
               lastUpdated: syncDate,
               note: `由 ${parsed.broker} 結單匯入`
-            });
+            };
+            draft.investments.unshift(syncedInv);
             createdCnt++;
           }
+          syncedStatementItems.push({
+            id: syncedInv.id,
+            name: syncedInv.name,
+            ticker: syncedInv.ticker || '',
+            type: syncedInv.type,
+            currency: syncedInv.currency,
+            shares: syncedInv.shares,
+            principal: round2(p.costBasis || 0),
+            currentValue: round2(p.marketValue || 0)
+          });
         });
 
         (parsed.closedPositions || []).forEach((cp) => {
@@ -5005,31 +5097,24 @@
         });
       }
 
-      // 3. Archive statement snapshot into wealthSnapshots
-      const activeInvs = draft.investments.filter((x) => x.status !== 'CLOSED');
+      // 3. Archive statement-only snapshot into wealthSnapshots (ONLY items from THIS statement!)
       let totalPrincipalBase = 0;
       let totalValueBase = 0;
-      const snapItems = activeInvs.map((inv) => {
-        const val = inv.type === 'FIXED_DEPOSIT'
-          ? round2(inv.principal || 0)
-          : round2(inv.currentValue != null ? inv.currentValue : (inv.principal || 0));
-        const pri = round2(inv.principal || 0);
-        totalPrincipalBase = round2(totalPrincipalBase + convertToBase(pri, inv.currency, draft));
-        totalValueBase = round2(totalValueBase + convertToBase(val, inv.currency, draft));
-        return {
-          id: inv.id,
-          name: inv.name,
-          ticker: inv.ticker || '',
-          type: inv.type,
-          currency: inv.currency,
-          shares: inv.shares,
-          principal: pri,
-          currentValue: val
-        };
+      syncedStatementItems.forEach((it) => {
+        totalPrincipalBase = round2(totalPrincipalBase + convertToBase(it.principal || 0, it.currency, draft));
+        totalValueBase = round2(totalValueBase + convertToBase(it.currentValue || 0, it.currency, draft));
       });
+      const closedSnapItems = (parsed.closedPositions || []).map((cp) => ({
+        ticker: cp.ticker || '',
+        name: cp.name || cp.ticker || '',
+        currency: cp.currency || 'USD',
+        realizedPnl: round2(cp.realizedPnl || 0),
+        closedDate: cp.closedDate || syncDate
+      }));
 
       const snap = {
         id: uid('snap'),
+        scope: 'STATEMENT',
         source: 'BROKER_SYNC',
         broker: parsed.broker,
         accountRef: parsed.accountRef,
@@ -5044,7 +5129,8 @@
         cashBalances: parsed.cashBalances || [],
         periodSummary: parsed.periodSummary || null,
         note: `同步：新增 ${createdCnt}、更新 ${updatedCnt}、清倉 ${closedCnt}，現金更新 ${cashUpdated} 幣種`,
-        items: snapItems
+        items: syncedStatementItems,
+        closedItems: closedSnapItems
       };
 
       draft.wealthSnapshots = draft.wealthSnapshots || [];
@@ -5266,6 +5352,7 @@
       const syncDate = parsed.statementDate || todayISO();
       let createdCnt = 0;
       let updatedCnt = 0;
+      const syncedPolicyList = [];
 
       (parsed.policies || []).forEach((p) => {
         const existing = findMatchingPolicy(draft.investments, p.policyNo, p.name);
@@ -5310,13 +5397,14 @@
           if (p.note && !existing.note) existing.note = p.note;
           existing.lastStatementDate = p.statementDate || syncDate;
           existing.lastUpdated = p.statementDate || syncDate;
+          syncedPolicyList.push(existing);
           updatedCnt++;
         } else {
           const initFpda = p.fpdaBalance != null ? p.fpdaBalance : (p.dividendTarget === 'FPDA' ? p.periodDividends : 0);
           const initDivs = p.cumulativeDividends != null ? p.cumulativeDividends : p.periodDividends;
           const initCharges = p.cumulativeCharges != null ? p.cumulativeCharges : p.periodCharges;
           const initPri = p.principal != null ? p.principal : p.accountValue;
-          draft.investments.unshift({
+          const newPol = {
             id: uid('inv_pol'),
             name: p.name,
             ticker: p.policyNo,
@@ -5360,26 +5448,30 @@
             lastStatementDate: p.statementDate || syncDate,
             lastUpdated: p.statementDate || syncDate,
             note: p.note || `${p.insurer} 保單結單匯入`
-          });
+          };
+          draft.investments.unshift(newPol);
+          syncedPolicyList.push(newPol);
           createdCnt++;
         }
       });
 
-      // Archive snapshot into wealthSnapshots
-      const activeInvs = draft.investments.filter((x) => x.status !== 'CLOSED');
+      // Archive statement-only policy snapshot into wealthSnapshots (ONLY policies from THIS statement!)
       let totalPrincipalBase = 0;
       let totalValueBase = 0;
-      const snapItems = activeInvs.map((inv) => {
+      let totalPnlBase = 0;
+      const snapItems = syncedPolicyList.map((inv) => {
         const m = getInvestmentMetrics(inv, draft);
         totalPrincipalBase = round2(totalPrincipalBase + convertToBase(m.principal, inv.currency, draft));
         totalValueBase = round2(totalValueBase + convertToBase(m.marketValue, inv.currency, draft));
+        totalPnlBase = round2(totalPnlBase + convertToBase(m.pnl, inv.currency, draft));
         return {
           id: inv.id,
           name: inv.name,
           ticker: inv.policyNo || inv.ticker || '',
-          type: inv.type,
+          insurer: inv.insurer || '',
+          type: 'INSURANCE',
           currency: inv.currency,
-          shares: inv.shares,
+          shares: null,
           principal: m.principal,
           currentValue: m.marketValue
         };
@@ -5387,6 +5479,7 @@
 
       const snap = {
         id: uid('snap'),
+        scope: 'STATEMENT',
         source: 'POLICY_SYNC',
         broker: '保單結單',
         label: parsed.label,
@@ -5394,7 +5487,7 @@
         baseCurrency: draft.meta.baseCurrency,
         totalPrincipalBase,
         totalValueBase,
-        totalPnlBase: round2(totalValueBase - totalPrincipalBase),
+        totalPnlBase,
         note: `保單同步：新增 ${createdCnt} 份、更新 ${updatedCnt} 份`,
         items: snapItems
       };
