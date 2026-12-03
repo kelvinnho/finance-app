@@ -1,4 +1,4 @@
-// mod5_reports.js · Stage 6 r9 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
+// mod5_reports.js · Stage 6 r12 (Zero-Truncation Mobile Money, MoM/YoY Category Compare, Statistical Invest Analytics)
 (function () {
   'use strict';
 
@@ -2244,8 +2244,8 @@
                   <div className="flex items-center justify-between gap-2">
                     <div className="p-0.5 rounded-xl bg-[#141417] border border-white/[0.08] flex gap-0.5">
                       {[
-                        { v: 'MOM', l: '按期比較（較上期）' },
-                        { v: 'YOY', l: '按年比較（較去年）' }
+                        { v: 'MOM', l: '按期比較' },
+                        { v: 'YOY', l: '按年比較' }
                       ].map((m) => (
                         <button
                           key={m.v}
