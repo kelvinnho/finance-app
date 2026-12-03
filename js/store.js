@@ -1,9 +1,9 @@
-// store.js · Stage 6 r10 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
+// store.js · Stage 6 r11 (IndexedDB + Light/Dark Theme + HK/MO Terminology)
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'wealth_pwa_state_v19';
-  const APP_VERSION = 'Stage 6 r10';
+  const APP_VERSION = 'Stage 6 r11';
   const SCHEMA_VERSION = '1.9';
 
   const CURRENCIES = [
@@ -2596,49 +2596,144 @@
   }
 
   function getScheduledRuleStatus(rule, refISO) {
-    if (!rule) return { isDone: false, isDue: false, freqLabel: '手動', dueBadge: '' };
+    if (!rule) {
+      return {
+        isDone: false,
+        isDue: false,
+        isOverdue: false,
+        isUrgentSoon: false,
+        alertLevel: 'NORMAL',
+        diffDays: 9999,
+        sortKey: Number.MAX_SAFE_INTEGER,
+        freqLabel: '手動',
+        dueBadge: ''
+      };
+    }
     const today = refISO || todayISO();
     const parts = today.split('-').map(Number);
     const curY = parts[0];
     const curM = parts[1];
     const curD = parts[2];
     const curYM = today.slice(0, 7);
+    const todayDate = new Date(curY, curM - 1, curD);
     const last = String(rule.lastExecutedDate || '');
     const freq = rule.frequency || 'MONTHLY';
 
     if (freq === 'MANUAL') {
-      return { isDone: false, isDue: false, freqLabel: '手動執行', dueBadge: '手動' };
+      return {
+        isDone: false,
+        isDue: false,
+        isOverdue: false,
+        isUrgentSoon: false,
+        alertLevel: 'MANUAL',
+        diffDays: 9999,
+        sortKey: Number.MAX_SAFE_INTEGER,
+        freqLabel: '手動執行',
+        dueBadge: '手動'
+      };
     }
     if (freq === 'YEARLY') {
       const m = Math.min(12, Math.max(1, Number(rule.dueMonth || 1)));
       const d = Math.min(28, Math.max(1, Number(rule.dueDay || 1)));
       const doneThisYear = last.startsWith(String(curY) + '-');
       const targetDate = new Date(curY, m - 1, d);
-      const todayDate = new Date(curY, curM - 1, curD);
       const diffDays = Math.round((targetDate.getTime() - todayDate.getTime()) / 86400000);
       const isDue = !doneThisYear && diffDays <= 30;
-      const dueBadge = doneThisYear ? '今年已完成' : (diffDays < 0 ? `已過期 ${Math.abs(diffDays)} 天` : diffDays === 0 ? '今日到期' : diffDays <= 30 ? `${diffDays} 天後到期` : `${m}月${d}日`);
-      return { isDone: doneThisYear, isDue, diffDays, freqLabel: `每年 ${m}月${d}日`, dueBadge };
+      const isOverdue = !doneThisYear && diffDays < 0;
+      const isUrgentSoon = !doneThisYear && diffDays >= 0 && diffDays <= 2;
+      const alertLevel = doneThisYear ? 'DONE' : (isOverdue ? 'OVERDUE' : isUrgentSoon ? 'URGENT' : 'NORMAL');
+      const dueBadge = doneThisYear
+        ? '今年已完成'
+        : diffDays < 0
+        ? `已逾期 ${Math.abs(diffDays)} 天 (${m}/${d})`
+        : diffDays === 0
+        ? `今日到期 (${m}/${d})`
+        : diffDays === 1
+        ? `明日到期 (${m}/${d})`
+        : diffDays === 2
+        ? `2天後到期 (${m}/${d})`
+        : diffDays <= 30
+        ? `${diffDays}天後 (${m}/${d})`
+        : `${m}月${d}日`;
+      return {
+        isDone: doneThisYear,
+        isDue,
+        isOverdue,
+        isUrgentSoon,
+        alertLevel,
+        diffDays,
+        sortKey: targetDate.getTime(),
+        freqLabel: `每年 ${m}月${d}日`,
+        dueBadge
+      };
     }
     // MONTHLY
     const d = Math.min(28, Math.max(1, Number(rule.dueDay || 1)));
     const doneThisMonth = last.startsWith(curYM);
-    const isPastOrNear = curD >= Math.max(1, d - 5);
+    const targetDate = new Date(curY, curM - 1, d);
+    const diffDays = Math.round((targetDate.getTime() - todayDate.getTime()) / 86400000);
+    const isPastOrNear = diffDays <= 5;
     const isDue = !doneThisMonth;
-    const dueBadge = doneThisMonth ? '本月已完成' : (curD > d ? `每月 ${d} 日` : curD === d ? '今日到期' : `每月 ${d} 日`);
-    return { isDone: doneThisMonth, isDue, isPastOrNear, freqLabel: `每月 ${d} 日`, dueBadge };
+    const isOverdue = !doneThisMonth && diffDays < 0;
+    const isUrgentSoon = !doneThisMonth && diffDays >= 0 && diffDays <= 2;
+    const alertLevel = doneThisMonth ? 'DONE' : (isOverdue ? 'OVERDUE' : isUrgentSoon ? 'URGENT' : 'NORMAL');
+    const dueBadge = doneThisMonth
+      ? '本月已完成'
+      : diffDays < 0
+      ? `已逾期 ${Math.abs(diffDays)} 天 (${d}日)`
+      : diffDays === 0
+      ? `今日到期 (${d}日)`
+      : diffDays === 1
+      ? `明日到期 (${d}日)`
+      : diffDays === 2
+      ? `2天後到期 (${d}日)`
+      : `每月 ${d} 日`;
+    return {
+      isDone: doneThisMonth,
+      isDue,
+      isPastOrNear,
+      isOverdue,
+      isUrgentSoon,
+      alertLevel,
+      diffDays,
+      sortKey: targetDate.getTime(),
+      freqLabel: `每月 ${d} 日`,
+      dueBadge
+    };
   }
 
-  function getPendingScheduledCount(st) {
+  function getScheduledSummary(st) {
     const s = st || state;
     const today = todayISO();
-    let cnt = 0;
+    let pendingCount = 0;
+    let overdueCount = 0;
+    let urgentCount = 0;
     (s.splitRules || []).forEach((r) => {
       if (r.enabled === false) return;
       const stInfo = getScheduledRuleStatus(r, today);
-      if (stInfo.isDue) cnt++;
+      if (stInfo.isDone) return;
+      if (stInfo.isDue) pendingCount++;
+      if (stInfo.isOverdue) overdueCount++;
+      else if (stInfo.isUrgentSoon) urgentCount++;
     });
-    return cnt;
+    const level = overdueCount > 0
+      ? 'OVERDUE'
+      : urgentCount > 0
+      ? 'URGENT'
+      : pendingCount > 0
+      ? 'PENDING'
+      : 'NONE';
+    return {
+      pendingCount,
+      overdueCount,
+      urgentCount,
+      alertCount: overdueCount + urgentCount,
+      level
+    };
+  }
+
+  function getPendingScheduledCount(st) {
+    return getScheduledSummary(st).pendingCount;
   }
 
   function parseBrokerSyncPayload(rawInput) {
@@ -2964,6 +3059,7 @@
     parseStatementSyncPayload,
     previewPolicySync,
     getScheduledRuleStatus,
+    getScheduledSummary,
     getPendingScheduledCount,
     checkAccountDeductions,
     getCreditCardCycle,
@@ -4198,6 +4294,7 @@
       selectedItems.forEach((item) => {
         const rule = draft.splitRules.find((r) => r.id === item.ruleId);
         if (!rule) return;
+        if (rule.frequency !== 'MANUAL' && getScheduledRuleStatus(rule, today).isDone) return;
         const amt = Math.abs(round2(item.amount != null ? item.amount : rule.amount));
         const medAmtRaw = item.medicalRiderAmount != null ? item.medicalRiderAmount : (rule.medicalRiderAmount || 0);
         const medAmt = Math.max(0, round2(medAmtRaw));

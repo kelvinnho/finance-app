@@ -2097,7 +2097,7 @@
 
     const handleExecute = async () => {
       const items = (state.splitRules || [])
-        .filter((r) => checkedMap[r.id])
+        .filter((r) => checkedMap[r.id] && !Store.getScheduledRuleStatus(r, today).isDone)
         .map((r) => ({
           ruleId: r.id,
           amount: Number(amountMap[r.id] != null ? amountMap[r.id] : r.amount),
@@ -2163,18 +2163,26 @@
       }
     };
 
-    const selectedCount = (state.splitRules || []).filter((r) => checkedMap[r.id]).length;
-
-    const { dueRules, doneRules } = useMemo(() => {
+    const { dueRules, doneRules, sortedManageRules } = useMemo(() => {
       const due = [];
       const done = [];
-      (state.splitRules || []).forEach((r) => {
-        const stInfo = Store.getScheduledRuleStatus(r, today);
-        if (stInfo.isDone) done.push({ rule: r, stInfo });
-        else due.push({ rule: r, stInfo });
+      const allSorted = (state.splitRules || []).map((r) => ({
+        rule: r,
+        stInfo: Store.getScheduledRuleStatus(r, today)
+      })).sort((a, b) => {
+        const diff = (a.stInfo.sortKey || 0) - (b.stInfo.sortKey || 0);
+        if (diff !== 0) return diff;
+        return String(a.rule.name || '').localeCompare(String(b.rule.name || ''), 'zh-Hant');
       });
-      return { dueRules: due, doneRules: done };
+
+      allSorted.forEach((entry) => {
+        if (entry.stInfo.isDone) done.push(entry);
+        else due.push(entry);
+      });
+      return { dueRules: due, doneRules: done, sortedManageRules: allSorted };
     }, [state.splitRules, today]);
+
+    const selectedCount = dueRules.filter(({ rule }) => Boolean(checkedMap[rule.id])).length;
 
     const getTypeBadge = (t) => {
       if (t === 'INCOME') return { label: '收入', cls: 'bg-emerald-500/20 text-emerald-300' };
@@ -2209,46 +2217,63 @@
       const fpdaRedeemVal = Math.min(maxFpdaInTarget, Math.max(0, Number(fpdaAmtMap[r.id] || 0)));
       const netCashPay = Math.max(0, Store.round2(grossPolicy - fpdaRedeemVal));
 
+      const isDisabled = Boolean(stInfo.isDone);
+      const isOverdue = !isDisabled && stInfo.alertLevel === 'OVERDUE';
+      const isUrgentSoon = !isDisabled && stInfo.alertLevel === 'URGENT';
+
       const toggleSelect = () => {
+        if (isDisabled) return;
         setCheckedMap((p) => Object.assign({}, p, { [r.id]: !checked }));
       };
+
+      const rowCardCls = isDisabled
+        ? 'bg-black/30 border-white/[0.06] opacity-55 cursor-not-allowed'
+        : checked
+        ? 'bg-[#14251F] border-emerald-400/70 ring-1 ring-emerald-400/35 cursor-pointer active:scale-[0.99]'
+        : isOverdue
+        ? 'bg-rose-500/15 border-rose-500/60 cursor-pointer active:scale-[0.99]'
+        : isUrgentSoon
+        ? 'bg-amber-500/15 border-amber-500/60 cursor-pointer active:scale-[0.99]'
+        : 'bg-black/40 border-white/[0.10] cursor-pointer active:scale-[0.99]';
+
+      const duePillCls = isDisabled
+        ? 'bg-emerald-500/15 text-emerald-300'
+        : isOverdue
+        ? 'bg-rose-500 text-white font-bold'
+        : isUrgentSoon
+        ? 'bg-amber-400 text-black font-bold'
+        : 'bg-white/[0.07] text-zinc-400';
 
       return (
         <div
           key={r.id}
-          role="button"
-          tabIndex={0}
-          aria-pressed={checked}
+          role={isDisabled ? undefined : 'button'}
+          tabIndex={isDisabled ? -1 : 0}
+          aria-pressed={isDisabled ? undefined : checked}
+          aria-disabled={isDisabled ? 'true' : undefined}
           onClick={toggleSelect}
           onKeyDown={(e) => {
+            if (isDisabled) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               toggleSelect();
             }
           }}
-          className={`p-3 rounded-2xl border transition space-y-2.5 cursor-pointer select-none active:scale-[0.99] ${
-            checked
-              ? 'bg-[#14251F] border-emerald-400/70 ring-1 ring-emerald-400/35'
-              : stInfo.isDone
-              ? 'bg-black/30 border-white/[0.08] opacity-70'
-              : 'bg-black/40 border-white/[0.10]'
-          }`}
+          className={`p-3 rounded-2xl border transition space-y-2.5 select-none ${rowCardCls}`}
         >
           <div className="flex items-center gap-2.5">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
-                {checked && (
+                {!isDisabled && checked && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-400 text-black text-[10px] font-bold shrink-0">
                     <Icon name="check" size={11} strokeWidth={2.8} />
                     <span>已選</span>
                   </span>
                 )}
                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${badge.cls}`}>{badge.label}</span>
-                <span className="text-[14px] font-semibold text-white truncate">{r.name}</span>
-                <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 tabular-nums ${
-                  stInfo.isDone ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.07] text-zinc-400'
-                }`}>
-                  {stInfo.isDone ? `✓ ${stInfo.dueBadge}` : stInfo.dueBadge}
+                <span className={`text-[14px] font-semibold truncate ${isDisabled ? 'text-zinc-400 line-through' : 'text-white'}`}>{r.name}</span>
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 tabular-nums ${duePillCls}`}>
+                  {isDisabled ? `✓ ${stInfo.dueBadge}` : stInfo.dueBadge}
                 </span>
               </div>
               <div className="text-[11px] text-zinc-400 mt-1 truncate">
@@ -2258,7 +2283,16 @@
                 {r.type === 'POLICY' && `${fromOpt ? fromOpt.label : '銀行'} ➔ ${polObj ? polObj.name : '保單'}`}
               </div>
             </div>
-            {!isPolicy && (
+            {isDisabled ? (
+              <div className="shrink-0 text-right">
+                <div className="text-[12.5px] font-semibold text-zinc-400 tabular-nums whitespace-nowrap">
+                  {Store.formatMoney(isPolicy ? grossPolicy : curAmt, fCur)}
+                </div>
+                <div className="text-[10px] text-zinc-500 mt-0.5">
+                  已執行（停用）
+                </div>
+              </div>
+            ) : !isPolicy && (
               <div onClick={(e) => e.stopPropagation()} className="shrink-0">
                 <NumericInput
                   size="sm"
@@ -2278,7 +2312,7 @@
             )}
           </div>
 
-          {isFx && checked && (
+          {isFx && checked && !isDisabled && (
             <div onClick={(e) => e.stopPropagation()} className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
               <span className="text-[11px] text-amber-300 shrink-0">
                 實收 ({tCur})
@@ -2294,7 +2328,7 @@
             </div>
           )}
 
-          {isPolicy && checked && (
+          {isPolicy && checked && !isDisabled && (
             <div onClick={(e) => e.stopPropagation()} className="pt-2 border-t border-white/[0.08] space-y-2.5 text-[11.5px]">
               {savingsEnded && (
                 <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-medium">
@@ -2461,7 +2495,7 @@
                     <div className="space-y-2">
                       <div className="flex items-center justify-between px-1">
                         <span className="text-[11.5px] font-semibold text-amber-300">
-                          本期到期／待執行 ({dueRules.length})
+                          待執行 ({dueRules.length} · 按截期日排序)
                         </span>
                         <button
                           type="button"
@@ -2487,7 +2521,7 @@
                   {doneRules.length > 0 && (
                     <div className="space-y-2 pt-1">
                       <div className="text-[11.5px] font-semibold text-zinc-500 px-1">
-                        本期已完成 ({doneRules.length})
+                        本期已完成 · 已停用 ({doneRules.length})
                       </div>
                       {doneRules.map(renderRunRow)}
                     </div>
@@ -2501,9 +2535,8 @@
             <div className="space-y-2.5">
               {(state.splitRules || []).length === 0 ? (
                 <div className="py-8 text-center text-[13px] text-zinc-500">暫無預約規則，點擊下方按鈕新增。</div>
-              ) : (state.splitRules || []).map((r) => {
+              ) : sortedManageRules.map(({ rule: r, stInfo }) => {
                 const badge = getTypeBadge(r.type);
-                const stInfo = Store.getScheduledRuleStatus(r, today);
                 const polObj = r.type === 'POLICY' ? getPolicyObj(r.policyId) : null;
                 const amtDisplay = r.type === 'POLICY'
                   ? Store.formatMoney(Store.round2((r.amount || 0) + (r.medicalRiderAmount || 0)), (polObj && polObj.currency) || r.currency)
@@ -2917,8 +2950,8 @@
       );
     }, [state.transactions]);
 
-    const pendingScheduledCount = useMemo(
-      () => Store.getPendingScheduledCount(state),
+    const scheduledSummary = useMemo(
+      () => Store.getScheduledSummary(state),
       [state.splitRules]
     );
 
@@ -3214,13 +3247,27 @@
             <button
               type="button"
               onClick={() => setSplitOpen(true)}
-              className="px-2.5 h-8 rounded-full bg-[#141417] border border-white/[0.08] flex items-center gap-1 text-[12px] font-medium text-zinc-200 whitespace-nowrap active:bg-white/15"
+              className={`px-2.5 h-8 rounded-full border flex items-center gap-1 text-[12px] whitespace-nowrap transition active:opacity-80 ${
+                scheduledSummary.level === 'OVERDUE'
+                  ? 'bg-rose-500/15 border-rose-500/50 text-rose-300 font-semibold'
+                  : scheduledSummary.level === 'URGENT'
+                  ? 'bg-amber-500/15 border-amber-500/50 text-amber-300 font-semibold'
+                  : 'bg-[#141417] border-white/[0.08] text-zinc-200 font-medium'
+              }`}
             >
               <Icon name="calendar" size={13} />
               <span>預約</span>
-              {pendingScheduledCount > 0 && (
-                <span className="ml-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-black text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
-                  {pendingScheduledCount}
+              {scheduledSummary.pendingCount > 0 && (
+                <span
+                  className={`ml-0.5 min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
+                    scheduledSummary.level === 'OVERDUE'
+                      ? 'bg-rose-500 text-white'
+                      : scheduledSummary.level === 'URGENT'
+                      ? 'bg-amber-400 text-black'
+                      : 'bg-sky-500/20 text-sky-300'
+                  }`}
+                >
+                  {scheduledSummary.pendingCount}
                 </span>
               )}
             </button>
